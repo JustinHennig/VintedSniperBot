@@ -22,7 +22,7 @@ from bot.main import (
     setup_logging,
 )
 from bot.notifier import is_chat_paused, send_telegram_message, set_chat_paused
-from bot.scraper import CATALOG_URL_RE, has_search_criteria, search_from_url
+from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
 
 app = Flask(
     __name__,
@@ -402,6 +402,7 @@ _COMMANDS_HELP = (
     "• liste — alle Suchen mit Preis & Status\n"
     "• aktivieren <name> — Suche einschalten\n"
     "• deaktivieren <name> — Suche ausschalten\n"
+    "• löschen <name> — Suche endgültig entfernen\n"
     "• preis <name> <min> <max> — Preisspanne setzen\n"
     "• Vinted-Link schicken — neue Suche anlegen (optional mit Namen davor, z.B. 'Samba LT https://www.vinted.de/catalog?…')"
 )
@@ -600,6 +601,31 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
                     _save_config()
                     reply = f"⏸️ '{s['name']}' deaktiviert."
                 except Exception as exc:
+                    reply = f"Fehler beim Speichern: {exc}"
+        send_telegram_message(reply_config, reply)
+    elif text.split(maxsplit=1)[0] in ("löschen", "loeschen", "entfernen") and len(text.split(maxsplit=1)) == 2:
+        name = text.split(maxsplit=1)[1].strip()
+        with _lock:
+            s = _find_search(name)
+            if s is None:
+                reply = f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen."
+            else:
+                searches = _config["searches"]
+                index = searches.index(s)
+                searches.pop(index)
+                try:
+                    _save_config()
+                    # The link restores the search's Vinted filters if it is sent back
+                    reply = (
+                        f"🗑️ '{s['name']}' gelöscht.\n\n"
+                        f"Versehentlich? Zum Wiederherstellen diese Nachricht schicken:\n"
+                        f"{s['name']} {build_search_url(s)}"
+                    )
+                    lost = [k for k in ("keywords_required", "keywords_blocked", "colors_blocked") if s.get(k)]
+                    if lost:
+                        reply += f"\n\n(Nicht im Link enthalten, müsste in config.json neu gesetzt werden: {', '.join(lost)})"
+                except Exception as exc:
+                    searches.insert(index, s)
                     reply = f"Fehler beim Speichern: {exc}"
         send_telegram_message(reply_config, reply)
     elif text.startswith("preis "):

@@ -178,5 +178,6 @@ VintedResellingBot/
 - „Clear seen listings“ im Dashboard setzt alle Suchen zurück — beim nächsten Durchlauf werden die aktuellen Inserate erneut nur als gesehen markiert.
 - Respektiere die Nutzungsbedingungen von Vinted. Zu kurze Prüfintervalle oder zu viele Suchen können zu temporären Sperren führen (empfohlen: ≥ 2 Minuten).
 - Ändert Vinted das Seitenlayout, meldet das Log „No search result found on Vinted page“ — dann muss `bot/scraper.py` angepasst werden.
+- `löschen <name>` per Telegram entfernt eine Suche endgültig; die Antwort enthält einen Link, mit dem sie sich wiederherstellen lässt (Keyword- und Farbsperren ausgenommen).
 - Stop/Start/Status per Telegram-Nachricht funktioniert nur von Chat-IDs, die in `chat_id` eingetragen sind — Nachrichten von anderen Chats werden ignoriert.
 - `stop` / `start` per Telegram pausiert bzw. setzt nur die Benachrichtigungen des eigenen Chats fort; die Suche läuft für die anderen Empfänger weiter (gespeichert in `data/paused_chats.json`). Die Suche komplett anhalten geht über das Dashboard.
