@@ -106,7 +106,6 @@ class Listing:
     seller_rating: Optional[float] = None  # 0-5 stars
     seller_review_count: Optional[int] = None
     age_hours: Optional[float] = None  # Time since upload, from the item page's "Hochgeladen" field
-    color: str = ""  # Item page's "Farbe" field, e.g. "Blau" or "Schwarz, Grau"
 
 
 # ---------------------------------------------------------------------------
@@ -155,8 +154,14 @@ def has_search_criteria(search: dict) -> bool:
     return bool((search.get("query") or "").strip()) or any(search.get(k) for k in LIST_FILTERS)
 
 
-# Finds a Vinted catalog link in a text, e.g. one pasted into Telegram.
-CATALOG_URL_RE = re.compile(r'https?://(?:www\.)?vinted\.[a-z.]+/catalog\?\S+', re.IGNORECASE)
+# Finds a Vinted catalog link in a text, e.g. one pasted into Telegram. Covers
+# both ".../catalog?brand_ids[]=161" and links with the category in the path,
+# as Vinted's category menu produces them: ".../catalog/257-jeans?brand_ids[]=161".
+CATALOG_URL_RE = re.compile(
+    r'https?://(?:www\.)?vinted\.[a-z.]+/catalog(?![\w-])(?:/[^\s?#]*)?(?:\?\S*)?', re.IGNORECASE
+)
+# Category id in the path of a catalog link ("/catalog/257-jeans" → 257)
+_PATH_CATALOG_RE = re.compile(r'/catalog/(\d+)')
 
 # URL parameters that only describe the browser session, not the search itself.
 _IGNORED_URL_PARAMS = {"order", "search_id", "time", "page", "per_page", "currency", "search_by_image_uuid"}
@@ -172,7 +177,11 @@ def search_from_url(url: str) -> tuple[dict, list[str]]:
     param_to_key = {param: key for key, param in LIST_FILTERS.items()}
     search: dict = {"query": "", "min_price": 0, "max_price": 0}
     ignored: list[str] = []
-    for param, value in parse_qsl(urlsplit(url).query):
+    parts = urlsplit(url)
+    path_catalog = _PATH_CATALOG_RE.match(parts.path)
+    if path_catalog:
+        search["catalog_ids"] = [int(path_catalog.group(1))]
+    for param, value in parse_qsl(parts.query):
         value = value.strip()
         if param == "search_text":
             search["query"] = value
@@ -187,6 +196,10 @@ def search_from_url(url: str) -> tuple[dict, list[str]]:
                 search.setdefault(param_to_key[param], []).append(int(value))
         elif param not in _IGNORED_URL_PARAMS and param.removesuffix("[]") not in ignored:
             ignored.append(param.removesuffix("[]"))
+    # The path category may repeat in the query ("/catalog/257-jeans?catalog[]=257")
+    for key in LIST_FILTERS:
+        if key in search:
+            search[key] = list(dict.fromkeys(search[key]))
     return search, ignored
 
 
@@ -311,7 +324,10 @@ def parse_catalog_html(html: str) -> Optional[list[Listing]]:
 
 
 # Fetches one page of Vinted search results for a search entry (newest first).
-def fetch_listings(search: dict, page: int = 0) -> list[Listing]:
+# Returns an empty list if the search has no results, and None if Vinted
+# couldn't be queried (request failed, captcha, changed page layout …) — the
+# caller must not mistake that for "no listings".
+def fetch_listings(search: dict, page: int = 0) -> Optional[list[Listing]]:
     url = build_search_url(search, page)
     label = search.get("name") or search.get("query") or "?"
     logger.debug(f"Fetching: {url}")
@@ -320,12 +336,12 @@ def fetch_listings(search: dict, page: int = 0) -> list[Listing]:
         html = _http_get(url)
     except requests.RequestException as e:
         logger.error(f"Request failed for search '{label}': {e}")
-        return []
+        return None
 
     listings = parse_catalog_html(html)
     if listings is None:
         logger.warning(f"No search result found on Vinted page for '{label}' — page layout may have changed ({url})")
-        return []
+        return None
 
     logger.info(f"Found {len(listings)} listings for '{label}' (page {page + 1})")
     return listings
@@ -343,8 +359,6 @@ _SHIPPING_MARKER = '"shipping":{"type":"shipping"'
 _SELLER_RE = re.compile(r'"feedback_count":(\d+),"feedback_reputation":([\d.]+)[^{}]*?"name":"([^"]*)"')
 #   {"code":"upload_date","data":{"title":"Hochgeladen","value":"3 Tagen"},…}
 _UPLOAD_RE = re.compile(r'"code":"upload_date","data":\{[^{}]*?"value":"([^"]*)"')
-#   {"code":"color","data":{"title":"Farbe","value":"Blau"},…}
-_COLOR_RE = re.compile(r'"code":"color","data":\{[^{}]*?"value":"([^"]*)"')
 
 # Unit prefixes of Vinted's relative upload time ("5 Min.", "1 h", "3 Tagen",
 # "2 Wochen", "1 Monat", "1 Jahr") → hours per unit.
@@ -354,17 +368,32 @@ _AGE_UNITS = [
 ]
 
 
-# Converts Vinted's relative upload time ("1 h", "3 Tagen") into hours.
-# Returns None for text it doesn't understand, so unknown formats never
-# filter out a listing.
+# Words Vinted uses instead of a number ("wenigen Sek.", "vor einer Stunde")
+_AGE_COUNT_WORDS = {"ein": 1, "eine": 1, "einer": 1, "einem": 1, "einen": 1, "wenigen": 2, "einigen": 2}
+# Day names without a number → hours
+_AGE_DAY_WORDS = {"gestern": 24, "vorgestern": 48}
+
+
+# Converts Vinted's relative upload time ("1 h", "3 Tagen", "wenigen Sek.")
+# into hours. Returns None for text it doesn't understand, so unknown formats
+# never filter out a listing.
 def parse_upload_age(text: str) -> Optional[float]:
     text = (text or "").strip().lower()
     if text in ("gerade eben", "jetzt", "soeben"):
         return 0.0
-    m = re.match(r'(?:vor\s+)?(\d+)\s*([a-zäöü]+)', text)
+    day = text.removeprefix("vor ").strip(" .")
+    if day in _AGE_DAY_WORDS:
+        return float(_AGE_DAY_WORDS[day])
+    m = re.match(r'(?:vor\s+)?(?:(\d+)\s*|([a-zäöü]+)\s+)([a-zäöü]+)', text)
     if not m:
         return None
-    count, unit = int(m.group(1)), m.group(2)
+    if m.group(1):
+        count = int(m.group(1))
+    elif m.group(2) in _AGE_COUNT_WORDS:
+        count = _AGE_COUNT_WORDS[m.group(2)]
+    else:
+        return None
+    unit = m.group(3)
     # Longest prefixes first, so "stunde" wins over "s" and "sek" over "s"
     for prefix, hours in sorted(_AGE_UNITS, key=lambda u: -len(u[0])):
         if unit.startswith(prefix):
@@ -388,19 +417,21 @@ def _parse_shipping(payload: str) -> tuple[Optional[float], bool]:
 
 
 # Sets seller name, rating (0-5 stars) and review count from Vinted's user API.
-# Fallback for item pages whose seller block couldn't be parsed.
+# Fallback for item pages whose seller block couldn't be parsed. A single
+# attempt only: a 401 here must neither cost backoff time nor reset the
+# session shared by all searches.
 def _fetch_seller_from_api(listing: Listing) -> None:
     if not listing.seller_id:
         return
-    user = json.loads(_http_get(f"{BASE_URL}/api/v2/users/{listing.seller_id}")).get("user") or {}
+    user = json.loads(_http_get(f"{BASE_URL}/api/v2/users/{listing.seller_id}", retries=1)).get("user") or {}
     listing.seller_name = user.get("login") or listing.seller_name
     if user.get("feedback_count") is not None:
         listing.seller_review_count = int(user["feedback_count"])
         listing.seller_rating = float(user.get("feedback_reputation") or 0) * 5
 
 
-# Loads the item page of a listing and fills in upload age, color, shipping
-# price and seller info. Called only for listings that passed the cheap
+# Loads the item page of a listing and fills in upload age, shipping price
+# and seller info. Called only for listings that passed the cheap
 # filters, as each call is an extra request. Returns False if the page
 # couldn't be loaded (logged) — the caller must not treat the listing as
 # checked then, since its age is unknown.
@@ -413,15 +444,18 @@ def fetch_item_details(listing: Listing) -> bool:
             listing.age_hours = parse_upload_age(upload.group(1))
             if listing.age_hours is None:
                 logger.warning(f"Unknown upload time format '{upload.group(1)}' for listing {listing.listing_id}")
-        color = _COLOR_RE.search(payload)
-        listing.color = color.group(1) if color else ""
         m = _SELLER_RE.search(payload)
         if m:
             listing.seller_review_count = int(m.group(1))
             listing.seller_rating = float(m.group(2)) * 5  # reputation is 0-1
             listing.seller_name = m.group(3)
         else:
-            _fetch_seller_from_api(listing)
+            # Seller info only decorates the message: if it can't be loaded the
+            # listing is still sent, instead of counting as "not loadable".
+            try:
+                _fetch_seller_from_api(listing)
+            except (requests.RequestException, ValueError, TypeError, AttributeError) as e:
+                logger.info(f"Seller info for listing {listing.listing_id} not available: {e}")
         return True
     except (requests.RequestException, ValueError) as e:
         logger.warning(f"Could not load details for listing {listing.listing_id}: {e}")
@@ -462,17 +496,31 @@ def estimate_age_hours(listing_id: str, newest_id: Optional[int]) -> Optional[fl
 # Keyword filters
 # ---------------------------------------------------------------------------
 
-# Regex for a keyword. Short keywords (≤5 chars, e.g. 'kids', 'fleck') must
-# stand on their own so 'kids' doesn't hit 'kidskin'; longer keywords match as
-# substrings so 'defekt' still catches 'defekte'.
+# Endings a short keyword may carry and still count: 'jacke' → 'jacken',
+# 'nike' → 'nikes', 'cargo' → 'cargos'.
+_SHORT_KEYWORD_ENDINGS = "(?:e[nrs]?|n|s)?"
+
+
+# Regex for a keyword. Short keywords (≤5 chars, e.g. 'kids', 'cargo') must
+# stand on their own (apart from an inflection ending) so 'kids' doesn't hit
+# 'kidskin'; longer keywords match as substrings so 'hoodie' still catches 'hoodies'.
 def _keyword_pattern(kw: str) -> str:
     kw = kw.lower()
     if len(kw) > 5:
         return re.escape(kw)
     letters = "a-zäöüß"
     left = f"(?<![{letters}])" if kw[0].isalpha() else ("(?<![0-9])" if kw[0].isdigit() else "")
-    right = f"(?![{letters}])" if kw[-1].isalpha() else ("(?![0-9])" if kw[-1].isdigit() else "")
+    if kw[-1].isalpha():
+        right = _SHORT_KEYWORD_ENDINGS + f"(?![{letters}])"
+    else:
+        right = "(?![0-9])" if kw[-1].isdigit() else ""
     return left + re.escape(kw) + right
+
+
+# Cleans a configured keyword list: strips whitespace and drops empty entries
+# (an empty keyword would match everything — or crash the pattern builder).
+def _keywords(values) -> list[str]:
+    return [kw.strip() for kw in values or [] if isinstance(kw, str) and kw.strip()]
 
 
 # Returns True if a keyword occurs in the (lowercased) text.
@@ -480,55 +528,12 @@ def _keyword_in(kw: str, text: str) -> bool:
     return re.search(_keyword_pattern(kw), text) is not None
 
 
-# Words that negate a keyword when one of them is among the two words right
-# before it: "kein Fake", "ohne Flecken", "nie getragen".
-_NEGATIONS = {
-    "kein", "keine", "keinen", "keinem", "keiner", "keines", "keinerlei",
-    "nicht", "nichts", "ohne", "nie", "niemals", "no", "not",
-}
-# Conjunctions don't count towards those two words, so the negation carries
-# over a list: "keine Flecken oder Löcher".
-_CONJUNCTIONS = {"oder", "und", "bzw", "bzw.", "sowie", "or", "and"}
-# Text right after a keyword that says the problem is absent: "fleckenfrei",
-# "Löcher: keine", "Flecken nein".
-_NEGATING_SUFFIX_RE = re.compile(
-    r'^\w*(?:[\s-]*frei\b'
-    r'|\s*:\s*(?:nein|keine?|nicht vorhanden)\b'
-    r'|\s+nein\b)'
-)
-# A negation never reaches across a clause boundary.
-_CLAUSE_BREAK_RE = re.compile(r'[,.;:!?()|/\n–]|\s-\s')
-
-
-# Returns True if the keyword occurrence at text[start:end] is negated.
-def _is_negated(text: str, start: int, end: int) -> bool:
-    if _NEGATING_SUFFIX_RE.match(text[end:]):
-        return True
-    if re.search(r'\w*$', text[:start]).group() == "un":  # "unbeschädigt"
-        return True
-    before = re.sub(r'\w*$', '', text[:start])  # drop the start of the word the match sits in
-    clause = _CLAUSE_BREAK_RE.split(before)[-1]
-    if re.search(r'\bfrei von\s*$', clause):  # "frei von Flecken"
-        return True
-    raw = clause.split()
-    words = [w for w in raw if w not in _CONJUNCTIONS]
-    # In a coordinated list the negation reaches one word further
-    reach = 3 if any(w in _CONJUNCTIONS for w in raw[-4:]) else 2
-    return any(w in _NEGATIONS for w in words[-reach:])
-
-
-# Returns True if a keyword occurs in the text at least once without being negated.
-def _keyword_unnegated(kw: str, text: str) -> bool:
-    return any(not _is_negated(text, m.start(), m.end()) for m in re.finditer(_keyword_pattern(kw), text))
-
-
-# Checks whether a listing matches the configured criteria.
-# Returns (is_good, reason_string).
-def is_good_deal(listing: Listing, search_config: dict, global_blocked: Optional[list[str]] = None) -> tuple[bool, str]:
+# Checks whether a listing matches the configured criteria: price range and
+# required keywords in title/brand. Returns (is_good, reason_string).
+def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
     min_price = search_config.get("min_price", 0)
     max_price = search_config.get("max_price", 0)
-    keywords_required: list[str] = search_config.get("keywords_required", [])
-    keywords_blocked: list[str] = search_config.get("keywords_blocked", [])
+    keywords_required = _keywords(search_config.get("keywords_required"))
 
     text = f"{listing.title} {listing.brand}".lower()
 
@@ -541,15 +546,6 @@ def is_good_deal(listing: Listing, search_config: dict, global_blocked: Optional
     if min_price and listing.price < min_price:
         return False, f"Preis {listing.price:.2f}€ zu niedrig (Min: {min_price}€)"
 
-    # Global blocked keywords (fakes, damage …) count unless negated ("kein Fake").
-    for kw in global_blocked or []:
-        if _keyword_unnegated(kw, text):
-            return False, f"Gesperrtes Keyword gefunden: '{kw}'"
-
-    for kw in keywords_blocked:
-        if _keyword_in(kw, text):
-            return False, f"Gesperrtes Keyword gefunden: '{kw}'"
-
     for kw in keywords_required:
         if not _keyword_in(kw, text):
             return False, f"Pflicht-Keyword fehlt: '{kw}'"
@@ -561,17 +557,11 @@ def is_good_deal(listing: Listing, search_config: dict, global_blocked: Optional
 #   - the listing must not be older than max_age_hours (Vinted's newest-first
 #     list also brings back old listings, e.g. after a price cut), and
 #   - the total price — item + buyer protection + shipping — must not exceed
-#     the search's max_price, and
-#   - none of the item's colors may be in the search's colors_blocked.
+#     the search's max_price.
 # Returns (is_good, reason_string).
 def check_item_details(listing: Listing, search_config: dict, max_age_hours: float) -> tuple[bool, str]:
     if max_age_hours and listing.age_hours is not None and listing.age_hours > max_age_hours:
         return False, f"Zu alt: vor {listing.age_hours:g} h hochgeladen (Max: {max_age_hours:g} h)"
-
-    colors = {c.strip().lower() for c in listing.color.split(",") if c.strip()}
-    for blocked in search_config.get("colors_blocked", []):
-        if blocked.lower() in colors:
-            return False, f"Gesperrte Farbe: {listing.color}"
 
     max_price = search_config.get("max_price", 0)
     base = listing.total_price if listing.total_price is not None else listing.price

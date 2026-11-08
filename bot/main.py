@@ -11,12 +11,19 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 
 import schedule
 
-from bot.notifier import active_chat_ids, notify_new_listing, send_startup_message, validate_telegram_config
+from bot.notifier import (
+    active_chat_ids,
+    notify_new_listing,
+    send_startup_message,
+    send_telegram_message,
+    validate_telegram_config,
+)
 from bot.scraper import (
     check_item_details,
     estimate_age_hours,
@@ -27,31 +34,70 @@ from bot.scraper import (
     is_good_deal,
 )
 
-CONFIG_FILE = Path(__file__).parent.parent / "config.json"
+PROJECT_ROOT = Path(__file__).parent.parent
+CONFIG_FILE = PROJECT_ROOT / "config.json"
 # Template tracked in git. config.json itself is gitignored because the bot
 # edits it at runtime (dashboard, Telegram) — tracking it would make every
 # deployment's git pull conflict with those edits.
-CONFIG_EXAMPLE_FILE = Path(__file__).parent.parent / "config.example.json"
-CREDENTIALS_FILE = Path(__file__).parent.parent / "credentials.json"
+CONFIG_EXAMPLE_FILE = PROJECT_ROOT / "config.example.json"
+CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 
 logger = logging.getLogger(__name__)
 _seen_lock = Lock()
 
-# How often a listing's item page may fail to load (Vinted 404/429 hiccups)
-# before it is given up. Until then it is re-checked in the next cycle.
-MAX_DETAIL_ATTEMPTS = 3
-_detail_failures: dict[str, int] = {}  # listing id → failed attempts
+# How often a listing may fail transiently — item page not loadable (Vinted
+# 404/429 hiccups) or Telegram not reachable — before it is given up. Until
+# then it is re-checked in the next cycle.
+MAX_ATTEMPTS = 3
+_attempt_failures: dict[str, int] = {}  # listing id → failed attempts, guarded by _seen_lock
+
+# Log file size at which it is rotated, and how many old files are kept
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_BACKUP_COUNT = 3
+
+# Lowest allowed check interval — anything below would hammer Vinted
+MIN_INTERVAL_MINUTES = 1
+
+
+# Resolves a path from config.json: relative paths count from the project
+# folder, not from wherever the bot was started.
+def project_path(path: str) -> Path:
+    p = Path(path)
+    return p if p.is_absolute() else PROJECT_ROOT / p
+
+
+# Reads check_interval_minutes from the config. Values that aren't a number
+# fall back to `fallback`; values below MIN_INTERVAL_MINUTES are raised to it.
+def parse_interval(value, fallback: float = 5) -> float:
+    try:
+        minutes = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    if minutes != minutes:  # NaN
+        return fallback
+    minutes = max(MIN_INTERVAL_MINUTES, minutes)
+    return int(minutes) if minutes.is_integer() else minutes
+
+
+# Name a search is logged, notified and tracked in the seen set under.
+def search_name(search: dict) -> str:
+    return search.get("name") or search.get("query") or "?"
 
 # ---------------------------------------------------------------------------
 # Logging setup
 # ---------------------------------------------------------------------------
 
-# Configures root logger to write to stdout and, optionally, a log file.
+# Configures root logger to write to stdout and, optionally, a log file that
+# is rotated at LOG_MAX_BYTES so it can't fill the disk.
 def setup_logging(log_file: str) -> None:
     fmt = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
     if log_file:
-        handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+        path = project_path(log_file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(
+            path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUP_COUNT, encoding="utf-8",
+        ))
     logging.basicConfig(level=logging.INFO, format=fmt, handlers=handlers)
 
 
@@ -113,9 +159,19 @@ def _seen_key(search_name: str, listing_id: str) -> str:
     return f"{search_name}|{listing_id}"
 
 
+# Seen-set key marking a search as initialised ("Nike Tech Fleece|init"). Without
+# it a search whose first run found no listings at all would count as new in
+# every cycle — and its first listing would be marked as seen instead of sent.
+_INIT_SUFFIX = "|init"
+
+
+def _init_key(search_name: str) -> str:
+    return search_name + _INIT_SUFFIX
+
+
 # Loads previously seen listing IDs from disk, pruning entries older than SEEN_MAX_AGE_DAYS.
 def load_seen_listings(path: str) -> set[str]:
-    p = Path(path)
+    p = project_path(path)
     if not p.exists():
         return set()
     try:
@@ -143,7 +199,8 @@ def load_seen_listings(path: str) -> set[str]:
 
 # Saves seen listing IDs with ISO timestamps to disk using an atomic write.
 def save_seen_listings(path: str, seen: set[str]) -> None:
-    p = Path(path)
+    p = project_path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
     # Load existing timestamps so first-seen dates are preserved across saves
     existing: dict[str, str] = {}
     if p.exists():
@@ -155,7 +212,12 @@ def save_seen_listings(path: str, seen: set[str]) -> None:
         except (json.JSONDecodeError, IOError):
             pass
     now_iso = datetime.now().isoformat()
-    timestamps = {id_: existing.get(id_, now_iso) for id_ in seen}
+    # Init markers are kept fresh: they must only expire after a long downtime,
+    # not just because a quiet search hasn't seen a listing for a week.
+    timestamps = {
+        id_: now_iso if id_.endswith(_INIT_SUFFIX) else existing.get(id_, now_iso)
+        for id_ in seen
+    }
     # Atomic write: write to .tmp then replace so a crash never corrupts the file
     tmp = p.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as f:
@@ -166,7 +228,6 @@ def save_seen_listings(path: str, seen: set[str]) -> None:
         # On Windows, os.replace can fail if the target is briefly locked
         # (e.g. by antivirus).  Fall back to a plain overwrite — the write
         # is already serialised by _seen_lock so this is safe.
-        import shutil
         shutil.copy2(tmp, p)
         tmp.unlink(missing_ok=True)
 
@@ -180,26 +241,44 @@ def save_seen_listings(path: str, seen: set[str]) -> None:
 MAX_PAGES = 2
 
 
+# Puts a listing back into next cycle's queue after a transient failure (item
+# page not loadable, Telegram not reachable) — at most MAX_ATTEMPTS times.
+def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> None:
+    with _seen_lock:
+        failures = _attempt_failures.get(listing_id, 0) + 1
+        retry = failures < MAX_ATTEMPTS
+        if retry:
+            _attempt_failures[listing_id] = failures
+            seen.discard(key)
+        else:
+            _attempt_failures.pop(listing_id, None)
+    if retry:
+        logger.info(f"Listing {listing_id}: {what} — retry next cycle ({failures}/{MAX_ATTEMPTS})")
+    else:
+        logger.info(f"Skipped listing {listing_id}: {what} after {MAX_ATTEMPTS} attempts")
+
+
 # Runs one search cycle for a single search config entry.
 # Vinted shows no posting date in search results, so new listings are told
 # apart from old ones only via the seen set: the first run of a search (no
 # entries for it yet) marks every current listing as seen without notifying,
 # later runs only look at listings that weren't there before.
+# Returns True if Vinted answered, False if the search couldn't be loaded,
+# None if nothing was requested (search skipped or bot stopping).
 def check_search(
     search_config: dict,
     seen: set[str],
     tg_config: dict,
     seen_file: str,
-    global_blocked: list[str],
     stop_event,
     max_age_hours: float = 5,
     newest_id: int | None = None,
-) -> None:
-    name = search_config.get("name") or search_config.get("query") or "?"
+) -> bool | None:
+    name = search_name(search_config)
 
     if not has_search_criteria(search_config):
         logger.warning(f"Search '{name}' has neither a query nor filters — skipped")
-        return
+        return None
 
     prefix = _seen_key(name, "")
     with _seen_lock:
@@ -213,10 +292,14 @@ def check_search(
     listings = []
     for page in range(1 if first_run else MAX_PAGES):
         if stop_event.is_set():
-            return
+            return None
         if page > 0:
             time.sleep(1)
         page_listings = fetch_listings(search_config, page)
+        if page_listings is None and page == 0:
+            # Vinted not reachable: nothing is marked (a first run stays a
+            # first run), the search is simply repeated next cycle.
+            return False
         if not page_listings:
             break
         listings.extend(page_listings)
@@ -230,6 +313,13 @@ def check_search(
     new_count = 0
     checked_count = 0
     seen_changed = False
+
+    # Vinted answered, so the search counts as initialised — even if it has no
+    # listings yet. Its first listing is then reported, not just marked as seen.
+    with _seen_lock:
+        if _init_key(name) not in seen:
+            seen.add(_init_key(name))
+            seen_changed = True
 
     # Newest first: Vinted listing IDs grow over time, and paid "Push" listings
     # (pinned at the top of the page regardless of age) shouldn't jump the queue.
@@ -260,7 +350,7 @@ def check_search(
             logger.info(f"Skipped listing {listing.listing_id}: already notified by another search")
             continue
 
-        good, reason = is_good_deal(listing, search_config, global_blocked)
+        good, reason = is_good_deal(listing, search_config)
         if not good:
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
             continue
@@ -283,25 +373,18 @@ def check_search(
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': wahrscheinlich zu alt (geschätzt ~{est_age:.0f} h)")
             continue
 
-        # Item page: upload time, shipping price, color, seller rating.
+        # Item page: upload time, shipping price, seller rating.
         # Without it the age is unknown, so the listing is never sent blind.
         if not fetch_item_details(listing):
-            failures = _detail_failures.get(listing.listing_id, 0) + 1
-            if failures < MAX_DETAIL_ATTEMPTS:
-                _detail_failures[listing.listing_id] = failures
-                with _seen_lock:
-                    seen.discard(key)  # check again next cycle
-                logger.info(f"Listing {listing.listing_id}: details not loadable — retry next cycle ({failures}/{MAX_DETAIL_ATTEMPTS})")
-            else:
-                _detail_failures.pop(listing.listing_id, None)
-                logger.info(f"Skipped listing {listing.listing_id}: details not loadable after {MAX_DETAIL_ATTEMPTS} attempts")
+            _retry_next_cycle(listing.listing_id, key, seen, "details not loadable")
             continue
-        _detail_failures.pop(listing.listing_id, None)
         if listing.age_hours is None:
             listing.age_hours = est_age  # upload time missing on the page
 
         good, reason = check_item_details(listing, search_config, max_age_hours)
         if not good:
+            with _seen_lock:
+                _attempt_failures.pop(listing.listing_id, None)
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
             continue
 
@@ -313,8 +396,20 @@ def check_search(
             seen.add(listing.listing_id)
 
         logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})")
-        notify_new_listing(tg_config, listing, name)
-        new_count += 1
+        if notify_new_listing(tg_config, listing, name):
+            new_count += 1
+            with _seen_lock:
+                _attempt_failures.pop(listing.listing_id, None)
+                # Saved right away, not only when the search is done: if the bot
+                # is stopped in between (e.g. restarted by the auto-updater),
+                # the listing must not be sent a second time.
+                save_seen_listings(seen_file, seen)
+        else:
+            # Nobody got it (Telegram not reachable): release the reservation
+            # so the listing is sent in a later cycle instead of being lost.
+            with _seen_lock:
+                seen.discard(listing.listing_id)
+            _retry_next_cycle(listing.listing_id, key, seen, "notification not delivered")
 
     if seen_changed:
         with _seen_lock:
@@ -323,6 +418,41 @@ def check_search(
         logger.info(f"Search '{name}' initialised: {len(listings)} existing listings marked as seen.")
     else:
         logger.info(f"Search '{name}' done. {checked_count} new listings checked, {new_count} notifications sent.")
+    return True
+
+
+# If no search could be loaded from Vinted for this long (blocked IP, captcha,
+# changed page layout), the recipients are told — otherwise a blind bot looks
+# exactly like a bot that just finds no deals.
+BLIND_ALERT_MINUTES = 15
+_blind = {"since": None, "alerted": False}  # only touched by the cycle thread
+
+
+# Tracks whether Vinted answered in this cycle and sends the alert (and the
+# all-clear once it works again) via Telegram.
+def _report_vinted_health(tg_config: dict, results: list) -> None:
+    answered = [r for r in results if r is not None]
+    if not answered or not tg_config.get("bot_token"):
+        return
+    now = time.time()
+    if any(answered):
+        if _blind["alerted"]:
+            logger.info("Vinted reachable again")
+            send_telegram_message(tg_config, "✅ Vinted ist wieder erreichbar — die Suchen laufen wieder normal.")
+        _blind.update(since=None, alerted=False)
+        return
+    if _blind["since"] is None:
+        _blind["since"] = now
+    elif not _blind["alerted"] and now - _blind["since"] >= BLIND_ALERT_MINUTES * 60:
+        minutes = int((now - _blind["since"]) / 60)
+        logger.error(f"No Vinted search could be loaded for {minutes} minutes")
+        send_telegram_message(
+            tg_config,
+            f"⚠️ Seit {minutes} Minuten konnte keine Vinted-Suche geladen werden "
+            "(Sperre, Captcha oder geändertes Seitenlayout?). Bis das behoben ist, "
+            "kommen keine Angebote. Details im Log.",
+        )
+        _blind["alerted"] = True
 
 
 # Runs all enabled searches from config in parallel using a thread pool.
@@ -330,12 +460,19 @@ def run_all_searches(config: dict, seen: set[str], stop_event=None) -> None:
     import threading
     if stop_event is None:
         stop_event = threading.Event()  # never-set fallback for main.py standalone use
-    tg_config = config["telegram"]
-    settings = config["settings"]
+    tg_config = config.get("telegram", {})
+    settings = config.get("settings", {})
     seen_file = settings.get("seen_listings_file", "seen_listings.json")
-    global_blocked = settings.get("keywords_blocked", [])
     max_workers = settings.get("max_workers", 3)
     max_age_hours = settings.get("max_listing_age_hours", 5)
+
+    # Init markers of deleted searches go, so a new search that reuses the name
+    # starts with a proper first run.
+    names = {search_name(s) for s in config.get("searches", [])}
+    with _seen_lock:
+        seen.difference_update({
+            k for k in seen if k.endswith(_INIT_SUFFIX) and k[: -len(_INIT_SUFFIX)] not in names
+        })
 
     active_searches = [s for s in config.get("searches", []) if s.get("enabled", True)]
     # Reference for listing age estimates, fetched once per cycle
@@ -343,22 +480,29 @@ def run_all_searches(config: dict, seen: set[str], stop_event=None) -> None:
 
     def _run(search):
         try:
-            check_search(
-                search, seen, tg_config, seen_file, global_blocked, stop_event,
+            return check_search(
+                search, seen, tg_config, seen_file, stop_event,
                 max_age_hours, newest_id,
             )
         except Exception as e:
             logger.error(
-                f"Unexpected error in search '{search.get('name')}': {e}\n"
+                f"Unexpected error in search '{search_name(search)}': {e}\n"
                 + traceback.format_exc()
             )
+            return None
 
+    results = []
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="search") as executor:
-        futures = {executor.submit(_run, s): s.get("name", "?") for s in active_searches}
+        futures = {executor.submit(_run, s): search_name(s) for s in active_searches}
         for future in as_completed(futures):
             name = futures[future]
             if future.exception():
                 logger.error(f"Thread for '{name}' raised: {future.exception()}")
+            else:
+                results.append(future.result())
+
+    if not stop_event.is_set():
+        _report_vinted_health(tg_config, results)
 
 
 # ---------------------------------------------------------------------------
@@ -383,9 +527,9 @@ def main() -> None:
     seen: set[str] = load_seen_listings(seen_file)
     logger.info(f"Loaded {len(seen)} previously seen listings.")
 
-    interval = settings.get("check_interval_minutes", 5)
+    interval = parse_interval(settings.get("check_interval_minutes", 5))
     active_names = [
-        s["name"]
+        search_name(s)
         for s in config.get("searches", [])
         if s.get("enabled", True)
     ]

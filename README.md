@@ -47,7 +47,6 @@ Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist
       "query": "nike tech fleece",
       "min_price": 10,
       "max_price": 40,
-      "keywords_blocked": ["kinder", "kids"],
       "status_ids": [6, 1, 2],
       "enabled": true
     }
@@ -56,8 +55,7 @@ Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist
     "check_interval_minutes": 2,
     "max_workers": 3,
     "seen_listings_file": "data/seen_listings.json",
-    "log_file": "logs/bot.log",
-    "keywords_blocked": ["fake", "replika", "loch", "flecken"]
+    "log_file": "logs/bot.log"
   },
   "telegram": {}
 }
@@ -86,14 +84,12 @@ python server.py
 | `min_price`         | Minimaler Preis in € (0 = kein Limit)                            | `10`                 |
 | `max_price`         | Maximaler **Gesamtpreis** in € inkl. Käuferschutz und Versand (0 = kein Limit) | `40`   |
 | `keywords_required` | Alle Keywords müssen im Titel/der Marke vorkommen                | `["hoodie"]`         |
-| `keywords_blocked`  | Keines dieser Keywords darf im Titel/der Marke vorkommen         | `["kids"]`           |
 | `catalog_ids`       | Vinted-Kategorien (z.B. `5` = Herren)                            | `[5]`                |
 | `brand_ids`         | Vinted-Marken-IDs                                                | `[53]`               |
 | `size_ids`          | Vinted-Größen-IDs                                                | `[207, 208]`         |
 | `status_ids`        | Zustand: `6` Neu mit Etikett, `1` Neu ohne Etikett, `2` Sehr gut, `3` Gut, `4` Zufriedenstellend | `[6, 1, 2]` |
 | `color_ids`         | Vinted-Farb-IDs                                                  | `[1]`                |
 | `material_ids`      | Vinted-Material-IDs                                              | `[]`                 |
-| `colors_blocked`    | Farben (laut „Farbe“ im Inserat), die nicht gemeldet werden      | `["Schwarz"]`        |
 | `enabled`           | Suche aktiviert/deaktiviert                                      | `true`               |
 
 **Am einfachsten per Telegram:** Auf vinted.de eine Suche mit allen gewünschten Filtern einstellen und den Link an den Bot schicken — optional mit Namen davor (`Samba LT https://www.vinted.de/catalog?…`). Der Bot übernimmt Suchbegriff, Kategorie, Marken, Größen, Zustand, Farben, Material und Preis aus dem Link und speichert die Suche in `config.json`.
@@ -104,12 +100,11 @@ python server.py
 
 | Feld                      | Beschreibung                                                                                     | Standard                  |
 | ------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------- |
-| `check_interval_minutes`  | Prüfintervall in Minuten                                                                         | `2`                       |
+| `check_interval_minutes`  | Prüfintervall in Minuten (mindestens 1)                                                          | `2`                       |
 | `max_listing_age_hours`   | Nur Inserate melden, die höchstens so viele Stunden alt sind (0 = kein Limit)                    | `5`                       |
 | `max_workers`             | Parallele Such-Threads                                                                           | `3`                       |
 | `seen_listings_file`      | Pfad zur Datei mit bereits gesehenen IDs                                                         | `data/seen_listings.json` |
-| `log_file`                | Pfad zur Logdatei                                                                                | `logs/bot.log`            |
-| `keywords_blocked`        | Globale Blacklist (Fälschungen, Löcher, Flecken …) — gilt für alle Suchen. Verneinungen wie „kein Fake“ oder „fleckenfrei“ werden erkannt | `["fake", "loch", …]` |
+| `log_file`                | Pfad zur Logdatei (wird bei 5 MB rotiert, 3 alte Dateien bleiben)                                | `logs/bot.log`            |
 | `port`                    | Port des Web-Dashboards (5001, damit er neben dem Kleinanzeigen-Bot auf 5000 laufen kann) | `5001` |
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
 
@@ -119,7 +114,7 @@ python server.py
 
 Der Bot läuft auf dem Pi in `~/VintedSniperBot` als systemd-Dienst `vintedbot` (Port 5001). Die Dateien in `deploy/` sind die Vorlagen dafür.
 
-- **Automatische Updates:** `vintedbot-update.timer` startet alle 5 Minuten `deploy/update.sh`. Gibt es neue Commits auf `main`, holt das Skript sie (`git reset --hard origin/main`), installiert bei geänderter `requirements.txt` die Pakete neu und startet den Bot neu. Also einfach pushen — spätestens 5 Minuten später läuft der neue Stand auf dem Pi.
+- **Automatische Updates:** `vintedbot-update.timer` startet alle 5 Minuten `deploy/update.sh`. Gibt es neue Commits auf `main`, holt das Skript sie (`git reset --hard origin/main`), installiert bei geänderter `requirements.txt` die Pakete neu und startet den Bot neu. Der zuletzt vollständig ausgerollte Commit steht in `data/deployed_commit` — schlägt die Paketinstallation oder der Neustart fehl, wird das Update beim nächsten Lauf wiederholt. Also einfach pushen — spätestens 5 Minuten später läuft der neue Stand auf dem Pi.
 - **Nicht im Repo, bleiben lokal:** `config.json` (wird beim ersten Start aus `config.example.json` erstellt und danach vom Bot selbst geändert), `credentials.json`, `data/`, `logs/`. Direkte Änderungen an anderen Dateien auf dem Pi werden beim nächsten Update überschrieben.
 - Zugriff auf das private Repo über einen Deploy-Key (nur Lesen) in `~/.ssh/vintedbot_deploy`.
 
@@ -137,9 +132,9 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 - Preis-, Kategorie-, Marken-, Größen- und Zustandsfilter werden direkt an Vinted übergeben.
 - Vinted zeigt in den Suchergebnissen kein Einstelldatum. Deshalb gilt: **Der erste Durchlauf einer neuen Suche markiert alle aktuell vorhandenen Inserate als gesehen**, ohne Benachrichtigung. Ab dem zweiten Durchlauf werden nur Inserate gemeldet, die neu dazugekommen sind.
 - Alle Suchen laufen **parallel** (Thread Pool mit `max_workers` Threads).
-- Für Inserate, die die Filter bestehen, lädt der Bot zusätzlich die Inseratsseite: Hochladezeit, Farbe, Versandpreis und Verkäuferbewertung. Zu alte Inserate (z.B. nach einer Preissenkung wieder aufgetaucht), gesperrte Farben und ein Gesamtpreis über `max_price` werden dort aussortiert.
+- Für Inserate, die die Filter bestehen, lädt der Bot zusätzlich die Inseratsseite: Hochladezeit, Versandpreis und Verkäuferbewertung. Zu alte Inserate (z.B. nach einer Preissenkung wieder aufgetaucht) und ein Gesamtpreis über `max_price` werden dort aussortiert.
 - Benachrichtigungen werden als Telegram-Nachricht mit Bild versendet; schlägt das fehl, nur als Text.
-- `data/seen_listings.json` speichert pro Suche, welche Inserate schon geprüft wurden, und welche schon gemeldet wurden (keine doppelten Meldungen). Einträge älter als 7 Tage werden beim Start bereinigt.
+- `data/seen_listings.json` speichert pro Suche, welche Inserate schon geprüft wurden, und welche schon gemeldet wurden (keine doppelten Meldungen). Einträge älter als 7 Tage werden beim Start bereinigt. Neue Treffer werden sofort nach dem Senden gespeichert, damit ein Neustart (z.B. durch das Auto-Update) keine doppelten Meldungen erzeugt; scheitert das Senden an alle Empfänger, wird es im nächsten Durchlauf erneut versucht (max. 3×).
 
 ---
 
@@ -173,7 +168,7 @@ VintedResellingBot/
 
 - „Clear seen listings“ im Dashboard setzt alle Suchen zurück — beim nächsten Durchlauf werden die aktuellen Inserate erneut nur als gesehen markiert.
 - Respektiere die Nutzungsbedingungen von Vinted. Zu kurze Prüfintervalle oder zu viele Suchen können zu temporären Sperren führen (empfohlen: ≥ 2 Minuten).
-- Ändert Vinted das Seitenlayout, meldet das Log „No search result found on Vinted page“ — dann muss `bot/scraper.py` angepasst werden.
-- `löschen <name>` per Telegram entfernt eine Suche endgültig; die Antwort enthält einen Link, mit dem sie sich wiederherstellen lässt (Keyword- und Farbsperren ausgenommen).
+- Ändert Vinted das Seitenlayout, meldet das Log „No search result found on Vinted page“ — dann muss `bot/scraper.py` angepasst werden. Kann 15 Minuten lang keine einzige Suche geladen werden (Layout-Änderung, Sperre, Captcha), schickt der Bot eine Warnung per Telegram und meldet sich wieder, sobald Vinted erreichbar ist.
+- `löschen <name>` per Telegram entfernt eine Suche endgültig; die Antwort enthält einen Link, mit dem sie sich wiederherstellen lässt (Pflicht-Keywords ausgenommen).
 - Stop/Start/Status per Telegram-Nachricht funktioniert nur von Chat-IDs, die in `chat_id` eingetragen sind — Nachrichten von anderen Chats werden ignoriert.
 - `stop` / `start` per Telegram pausiert bzw. setzt nur die Benachrichtigungen des eigenen Chats fort; die Suche läuft für die anderen Empfänger weiter (gespeichert in `data/paused_chats.json`). Die Suche komplett anhalten geht über das Dashboard.

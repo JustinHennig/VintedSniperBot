@@ -5,10 +5,13 @@
 
 import json
 import logging
+import math
+import re
+import shutil
 import threading
 import time
-from datetime import datetime
-from typing import Optional
+from collections import deque
+from typing import Callable, Optional
 
 import requests
 from flask import Flask, jsonify, render_template, request
@@ -18,7 +21,10 @@ from bot.main import (
     config_without_credentials,
     load_config,
     load_seen_listings,
+    parse_interval,
+    project_path,
     run_all_searches,
+    save_seen_listings,
     setup_logging,
 )
 from bot.notifier import is_chat_paused, send_telegram_message, set_chat_paused
@@ -43,6 +49,9 @@ _seen: set = set()
 _config: dict = {}
 _interval_overridden: bool = False  # True when interval was set via API rather than config
 _next_run_at: float = 0.0           # Unix timestamp of the next scheduled search cycle
+# Held while a search cycle runs, so clearing the seen listings can wait for
+# it instead of racing in-flight searches that still write to the seen set.
+_cycle_lock = threading.Lock()
 
 # ---------------------------------------------------------------------------
 # Bot loop
@@ -52,47 +61,51 @@ _next_run_at: float = 0.0           # Unix timestamp of the next scheduled searc
 def _bot_loop() -> None:
     global _config, _next_run_at
     logger = logging.getLogger("server")
-    while not _stop_event.is_set():
-        # Reload config before each cycle so price/keyword/search changes take effect without restart.
-        # Falls back to the last valid config if config.json is malformed.
-        try:
-            fresh = load_config()
+    # try/finally: however the loop ends, the state must say "stopped" again —
+    # otherwise "start" would answer "already running" for a dead loop.
+    try:
+        while not _stop_event.is_set():
+            # Reload config before each cycle so price/keyword/search changes take effect without restart.
+            # Falls back to the last valid config if config.json is malformed. Done under
+            # _lock so a Telegram/dashboard change can't slip in between reading and replacing it.
             with _lock:
-                _config = fresh
+                try:
+                    _config = load_config()
+                    logger.debug("Config reloaded.")
+                except Exception as exc:
+                    logger.warning(f"Config reload failed — using last valid config: {exc}")
                 if not _interval_overridden:
-                    _state["interval"] = fresh.get("settings", {}).get(
-                        "check_interval_minutes", _state["interval"]
+                    _state["interval"] = parse_interval(
+                        _config.get("settings", {}).get("check_interval_minutes"), _state["interval"]
                     )
-            logger.debug("Config reloaded.")
-        except Exception as exc:
-            logger.warning(f"Config reload failed — using last valid config: {exc}")
+                config_snapshot = _config
 
-        # Signal that a run is in progress (no countdown while searching)
+            # Signal that a run is in progress (no countdown while searching)
+            _next_run_at = 0.0
+
+            try:
+                with _cycle_lock:
+                    run_all_searches(config_snapshot, _seen, _stop_event)
+            except Exception as exc:
+                logger.error(f"Unhandled error in bot loop: {exc}", exc_info=True)
+
+            if _stop_event.is_set():
+                break
+
+            # Sleep for 'interval' minutes in 10-second chunks so we can stop quickly.
+            interval_seconds = _state["interval"] * 60
+            _next_run_at = time.time() + interval_seconds
+            elapsed = 0
+            while elapsed < interval_seconds and not _stop_event.is_set():
+                chunk = min(10, interval_seconds - elapsed)
+                time.sleep(chunk)
+                elapsed += chunk
+    except Exception as exc:
+        logger.error(f"Bot loop crashed: {exc}", exc_info=True)
+    finally:
         _next_run_at = 0.0
-
         with _lock:
-            config_snapshot = _config
-
-        try:
-            run_all_searches(config_snapshot, _seen, _stop_event)
-        except Exception as exc:
-            logger.error(f"Unhandled error in bot loop: {exc}", exc_info=True)
-
-        if _stop_event.is_set():
-            break
-
-        # Sleep for 'interval' minutes in 10-second chunks so we can stop quickly.
-        interval_seconds = _state["interval"] * 60
-        _next_run_at = time.time() + interval_seconds
-        elapsed = 0
-        while elapsed < interval_seconds and not _stop_event.is_set():
-            chunk = min(10, interval_seconds - elapsed)
-            time.sleep(chunk)
-            elapsed += chunk
-
-    _next_run_at = 0.0
-    with _lock:
-        _state["running"] = False
+            _state["running"] = False
 
 # ---------------------------------------------------------------------------
 # Routes
@@ -197,18 +210,67 @@ def api_searches():
     return jsonify(result)
 
 
-# Write _config back to config.json atomically. Must be called under _lock.
+# Writes a config back to config.json atomically. Must be called under _lock.
 # Credentials merged in from credentials.json are left out so they never end up in config.json.
-def _save_config() -> None:
+def _save_config(config: dict) -> None:
     tmp = CONFIG_FILE.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as f:
-        json.dump(config_without_credentials(_config), f, indent=2, ensure_ascii=False)
+        json.dump(config_without_credentials(config), f, indent=2, ensure_ascii=False)
     try:
         tmp.replace(CONFIG_FILE)
     except PermissionError:
-        import shutil
         shutil.copy2(tmp, CONFIG_FILE)
         tmp.unlink(missing_ok=True)
+
+
+# Raised inside a config change to cancel it without saving; the message is
+# what the user gets to see (status = HTTP status for the dashboard API).
+class _ConfigAbort(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+# Applies change(config) to config.json and saves it. The change works on a
+# freshly loaded copy of the file, not on the one in memory: edits made to
+# config.json by hand since the last reload would otherwise be overwritten.
+# Returns what change returns; raises _ConfigAbort if change aborts or the file
+# can't be read (a half-edited config.json is never overwritten).
+def _update_config(change: Callable[[dict], object]):
+    global _config
+    with _lock:
+        try:
+            fresh = load_config()
+        except Exception as exc:
+            raise _ConfigAbort(f"config.json konnte nicht gelesen werden ({exc}) — nichts geändert", 500)
+        result = change(fresh)
+        _save_config(fresh)
+        _config = fresh
+        return result
+
+
+# Same as _update_config, for the dashboard API: returns a Flask response.
+def _update_config_response(change: Callable[[dict], dict]):
+    try:
+        return jsonify({"ok": True, **_update_config(change)})
+    except _ConfigAbort as exc:
+        return jsonify({"ok": False, "error": exc.message}), exc.status
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+# Exact-name lookup of a search entry (the dashboard sends the name as shown).
+def _search_by_name(config: dict, name: str) -> dict:
+    for s in config.get("searches", []):
+        if s.get("name") == name:
+            return s
+    raise _ConfigAbort("Search not found", 404)
+
+
+# Stores a price as int when it's a whole number (12.0 → 12), else rounded to cents.
+def _clean_price(value: float):
+    return int(value) if float(value).is_integer() else round(value, 2)
 
 
 # Toggles the enabled state of a search by name and persists the change to config.json.
@@ -219,21 +281,12 @@ def api_searches_toggle():
     if not name:
         return jsonify({"ok": False, "error": "name required"}), 400
 
-    with _lock:
-        new_state = None
-        for s in _config.get("searches", []):
-            if s.get("name") == name:
-                s["enabled"] = not s.get("enabled", True)
-                new_state = s["enabled"]
-                break
-        if new_state is None:
-            return jsonify({"ok": False, "error": "Search not found"}), 404
-        try:
-            _save_config()
-        except Exception as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 500
+    def change(config):
+        s = _search_by_name(config, name)
+        s["enabled"] = not s.get("enabled", True)
+        return {"name": name, "enabled": s["enabled"]}
 
-    return jsonify({"ok": True, "name": name, "enabled": new_state})
+    return _update_config_response(change)
 
 
 # Updates min_price and/or max_price for a search by name and persists the change to config.json.
@@ -248,88 +301,69 @@ def api_searches_price():
     for field in ("min_price", "max_price"):
         if field in data:
             try:
-                val = int(data[field])
+                val = float(data[field])
             except (TypeError, ValueError):
                 return jsonify({"ok": False, "error": f"{field} must be a number"}), 400
-            if val < 0:
+            if not math.isfinite(val) or val < 0:
                 return jsonify({"ok": False, "error": f"{field} must be ≥ 0"}), 400
-            updates[field] = val
+            updates[field] = _clean_price(val)
 
     if not updates:
         return jsonify({"ok": False, "error": "min_price or max_price required"}), 400
 
-    with _lock:
-        found = False
-        for s in _config.get("searches", []):
-            if s.get("name") == name:
-                s.update(updates)
-                found = True
-                break
-        if not found:
-            return jsonify({"ok": False, "error": "Search not found"}), 404
-        try:
-            _save_config()
-        except Exception as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 500
+    def change(config):
+        s = _search_by_name(config, name)
+        new_min = updates.get("min_price", s.get("min_price", 0))
+        new_max = updates.get("max_price", s.get("max_price", 0))
+        if new_max and new_min > new_max:
+            raise _ConfigAbort(f"Min price ({new_min} €) must not be above max price ({new_max} €)")
+        s.update(updates)
+        return {"name": name, **updates}
 
-    return jsonify({"ok": True, "name": name, **updates})
+    return _update_config_response(change)
 
 
-# Clears the seen listings in memory and on disk so the bot re-evaluates all listings.
-# If the bot is running it is stopped first, the set is cleared, then the bot
-# is restarted — this prevents a concurrent save_seen_listings call from
-# immediately re-writing the cleared file with in-flight IDs.
+# Clears the seen listings in memory and on disk, so every search starts with a
+# fresh first run. Waits for a running search cycle to finish first — an
+# in-flight search would otherwise write the IDs it just saw back into the
+# cleared file. The bot itself keeps running.
 @app.route("/api/seen/clear", methods=["POST"])
 def api_seen_clear():
-    global _bot_thread, _seen
-    seen_file = _config.get("settings", {}).get("seen_listings_file", "seen_listings.json")
-    seen_path = CONFIG_FILE.parent / seen_file
-
-    was_running = False
-    with _lock:
-        was_running = _state.get("running", False)
-
-    # Stop the bot so no in-flight search can overwrite the file after we clear it
-    if was_running:
-        _stop_event.set()
-        if _bot_thread:
-            _bot_thread.join(timeout=60)
-            # Restarting while the old loop is still finishing would leave two loops running
-            if _bot_thread.is_alive():
-                return jsonify({"ok": False, "error": "Bot is still stopping — please try again in a moment"}), 409
-
-    with _lock:
-        _seen.clear()
-        _state["running"] = False
-
+    if not _cycle_lock.acquire(timeout=300):
+        return jsonify({"ok": False, "error": "Search cycle is taking unusually long — please try again"}), 409
     try:
-        seen_path.write_text("{}", encoding="utf-8")
+        with _lock:
+            seen_file = _config.get("settings", {}).get("seen_listings_file", "seen_listings.json")
+        _seen.clear()
+        save_seen_listings(seen_file, _seen)
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
-
-    # Restart the bot if it was running before
-    if was_running:
-        _stop_event.clear()
-        with _lock:
-            _state["running"] = True
-        _bot_thread = threading.Thread(target=_bot_loop, daemon=True, name="bot-loop")
-        _bot_thread.start()
-
+    finally:
+        _cycle_lock.release()
     return jsonify({"ok": True})
+
+
+# Most log lines /api/logs returns at once
+MAX_LOG_LINES = 2000
 
 
 # Returns the last N lines of the bot log file.
 @app.route("/api/logs")
 def api_logs():
-    lines = int(request.args.get("lines", 100))
+    try:
+        lines = int(request.args.get("lines", 100))
+    except ValueError:
+        lines = 100
+    lines = max(1, min(lines, MAX_LOG_LINES))
     log_file = _config.get("settings", {}).get("log_file", "logs/bot.log")
-    log_path = CONFIG_FILE.parent / log_file
+    log_path = project_path(log_file)
     if not log_path.exists():
         return jsonify({"lines": []})
     try:
+        # deque keeps only the last N lines in memory while reading
         with log_path.open(encoding="utf-8", errors="replace") as f:
-            all_lines = f.readlines()
-        return jsonify({"lines": [l.rstrip() for l in all_lines[-lines:]]})
+            tail = deque(f, maxlen=lines)
+        return jsonify({"lines": [l.rstrip() for l in tail]})
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
 
@@ -338,7 +372,7 @@ def api_logs():
 @app.route("/api/logs/clear", methods=["POST"])
 def api_logs_clear():
     log_file = _config.get("settings", {}).get("log_file", "logs/bot.log")
-    log_path = CONFIG_FILE.parent / log_file
+    log_path = project_path(log_file)
     try:
         log_path.write_text("", encoding="utf-8")
     except Exception as exc:
@@ -373,13 +407,35 @@ def _allowed_chat_ids(tg_config: dict) -> set[str]:
     return {str(c) for c in ids if c}
 
 
-# Case-insensitive lookup of a search entry by name. Must be called under _lock.
-def _find_search(name: str) -> Optional[dict]:
+# Case-insensitive lookup of a search entry by name in the given config.
+def _find_search(config: dict, name: str) -> Optional[dict]:
     name_low = name.strip().lower()
-    for s in _config.get("searches", []):
+    for s in config.get("searches", []):
         if s.get("name", "").lower() == name_low:
             return s
     return None
+
+
+# Like _find_search, but aborts the config change with a reply if there's no such search.
+def _require_search(config: dict, name: str) -> dict:
+    s = _find_search(config, name)
+    if s is None:
+        raise _ConfigAbort(f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen.")
+    return s
+
+
+# Runs a config change for a Telegram command and returns the reply text.
+def _update_config_reply(change: Callable[[dict], str]) -> str:
+    try:
+        return _update_config(change)
+    except _ConfigAbort as exc:
+        return exc.message
+    except Exception as exc:
+        return f"Fehler beim Speichern: {exc}"
+
+
+# A price in a Telegram command: "20", "12,5" or "12.50"
+_PRICE_RE = re.compile(r'\d+(?:[.,]\d{1,2})?')
 
 
 # Renders the current searches as a Telegram-friendly list.
@@ -453,19 +509,21 @@ def _add_search_from_link(url: str, raw_text: str) -> str:
     if not has_search_criteria(search):
         return "Der Link enthält weder Suchbegriff noch Filter — bitte auf Vinted erst eine Suche einstellen."
 
-    with _lock:
-        existing = {s.get("name", "").lower() for s in _config.get("searches", [])}
+    def change(config):
+        existing = {s.get("name", "").lower() for s in config.get("searches", [])}
         base = raw_text.replace(url, " ").strip(" \n-–:") or search["query"].title() or "Vinted-Suche"
         name, n = base, 2
         while name.lower() in existing:
             name, n = f"{base} {n}", n + 1
-        new_search = {"name": name, **search, "enabled": True}
-        _config.setdefault("searches", []).append(new_search)
-        try:
-            _save_config()
-        except Exception as exc:
-            _config["searches"].pop()
-            return f"Fehler beim Speichern: {exc}"
+        config.setdefault("searches", []).append({"name": name, **search, "enabled": True})
+        return name
+
+    try:
+        name = _update_config(change)
+    except _ConfigAbort as exc:
+        return exc.message
+    except Exception as exc:
+        return f"Fehler beim Speichern: {exc}"
 
     labels = {"catalog_ids": "Kategorien", "brand_ids": "Marken", "size_ids": "Größen",
               "status_ids": "Zustände", "color_ids": "Farben", "material_ids": "Materialien"}
@@ -534,78 +592,49 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
         send_telegram_message(reply_config, f"Deine Benachrichtigungen: {mine}\nSuche: {bot_str} (Intervall: {interval} Min.)")
     elif text == "liste":
         send_telegram_message(reply_config, _format_search_list())
-    elif text.startswith("aktivieren "):
-        name = text[len("aktivieren "):].strip()
-        with _lock:
-            s = _find_search(name)
-            if s is None:
-                reply = f"Suche '{name}' nicht gefunden."
-            else:
-                s["enabled"] = True
-                try:
-                    _save_config()
-                    reply = f"✅ '{s['name']}' aktiviert."
-                except Exception as exc:
-                    reply = f"Fehler beim Speichern: {exc}"
-        send_telegram_message(reply_config, reply)
-    elif text.startswith("deaktivieren "):
-        name = text[len("deaktivieren "):].strip()
-        with _lock:
-            s = _find_search(name)
-            if s is None:
-                reply = f"Suche '{name}' nicht gefunden."
-            else:
-                s["enabled"] = False
-                try:
-                    _save_config()
-                    reply = f"⏸️ '{s['name']}' deaktiviert."
-                except Exception as exc:
-                    reply = f"Fehler beim Speichern: {exc}"
-        send_telegram_message(reply_config, reply)
+    elif text.startswith(("aktivieren ", "deaktivieren ")):
+        enable = text.startswith("aktivieren ")
+        name = text.split(maxsplit=1)[1].strip()
+
+        def change(config):
+            s = _require_search(config, name)
+            s["enabled"] = enable
+            return f"✅ '{s['name']}' aktiviert." if enable else f"⏸️ '{s['name']}' deaktiviert."
+
+        send_telegram_message(reply_config, _update_config_reply(change))
     elif text.split(maxsplit=1)[0] in ("löschen", "loeschen", "entfernen") and len(text.split(maxsplit=1)) == 2:
         name = text.split(maxsplit=1)[1].strip()
-        with _lock:
-            s = _find_search(name)
-            if s is None:
-                reply = f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen."
-            else:
-                searches = _config["searches"]
-                index = searches.index(s)
-                searches.pop(index)
-                try:
-                    _save_config()
-                    # The link restores the search's Vinted filters if it is sent back
-                    reply = (
-                        f"🗑️ '{s['name']}' gelöscht.\n\n"
-                        f"Versehentlich? Zum Wiederherstellen diese Nachricht schicken:\n"
-                        f"{s['name']} {build_search_url(s)}"
-                    )
-                    lost = [k for k in ("keywords_required", "keywords_blocked", "colors_blocked") if s.get(k)]
-                    if lost:
-                        reply += f"\n\n(Nicht im Link enthalten, müsste in config.json neu gesetzt werden: {', '.join(lost)})"
-                except Exception as exc:
-                    searches.insert(index, s)
-                    reply = f"Fehler beim Speichern: {exc}"
-        send_telegram_message(reply_config, reply)
+
+        def change(config):
+            s = _require_search(config, name)
+            config["searches"].remove(s)
+            # The link restores the search's Vinted filters if it is sent back
+            reply = (
+                f"🗑️ '{s['name']}' gelöscht.\n\n"
+                f"Versehentlich? Zum Wiederherstellen diese Nachricht schicken:\n"
+                f"{s['name']} {build_search_url(s)}"
+            )
+            if s.get("keywords_required"):
+                reply += "\n\n(Nicht im Link enthalten, müsste in config.json neu gesetzt werden: keywords_required)"
+            return reply
+
+        send_telegram_message(reply_config, _update_config_reply(change))
     elif text.startswith("preis "):
         parts = text[len("preis "):].rsplit(maxsplit=2)
-        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
-            send_telegram_message(reply_config, "Format: preis <name> <min> <max>")
+        if len(parts) != 3 or not all(_PRICE_RE.fullmatch(p) for p in parts[1:]):
+            send_telegram_message(reply_config, "Format: preis <name> <min> <max>, z.B. preis Diesel Jeans 0 12,50")
         else:
-            name, min_str, max_str = parts
-            with _lock:
-                s = _find_search(name)
-                if s is None:
-                    reply = f"Suche '{name}' nicht gefunden."
-                else:
-                    s["min_price"] = int(min_str)
-                    s["max_price"] = int(max_str)
-                    try:
-                        _save_config()
-                        reply = f"💰 '{s['name']}': {min_str}–{max_str} EUR"
-                    except Exception as exc:
-                        reply = f"Fehler beim Speichern: {exc}"
-            send_telegram_message(reply_config, reply)
+            name = parts[0]
+            min_price, max_price = (_clean_price(float(p.replace(",", "."))) for p in parts[1:])
+
+            def change(config):
+                if max_price and min_price > max_price:
+                    raise _ConfigAbort(f"Min ({min_price} €) darf nicht größer als Max ({max_price} €) sein.")
+                s = _require_search(config, name)
+                s["min_price"], s["max_price"] = min_price, max_price
+                return f"💰 '{s['name']}': {min_price}–{max_price} EUR"
+
+            send_telegram_message(reply_config, _update_config_reply(change))
     else:
         send_telegram_message(reply_config, _COMMANDS_HELP)
 
@@ -616,7 +645,7 @@ if __name__ == "__main__":
     setup_logging(settings.get("log_file", "bot.log"))
 
     _seen = load_seen_listings(settings.get("seen_listings_file", "seen_listings.json"))
-    _state["interval"] = settings.get("check_interval_minutes", 5)
+    _state["interval"] = parse_interval(settings.get("check_interval_minutes", 5))
 
     # Default 5001 so it can run next to the Kleinanzeigen bot (port 5000) on the same machine
     port = int(settings.get("port", 5001))

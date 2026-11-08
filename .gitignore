@@ -1,6 +1,7 @@
 data/seen_listings.json
 data/paused_chats.json
 data/*.tmp
+data/deployed_commit
 logs/
 *.log
 __pycache__/

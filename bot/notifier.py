@@ -65,56 +65,42 @@ def active_chat_ids(tg_config: dict) -> list[str]:
     return [c for c in _chat_ids(tg_config) if c not in paused]
 
 
-# Sends a Telegram text message via the Bot API.
-# chat_id can be a single id or a list of ids.
-def send_telegram_message(tg_config: dict, body: str, reply_markup: dict | None = None) -> bool:
-    token = tg_config["bot_token"]
-
-    payload_base = {"text": body}
-    if reply_markup is not None:
-        payload_base["reply_markup"] = reply_markup
-
-    success = True
-    for chat_id in _chat_ids(tg_config):
+# Calls a Bot API method (sendMessage, sendPhoto) once per chat id.
+# Returns the chat ids it failed for.
+def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, level: int = logging.ERROR) -> list[str]:
+    failed = []
+    for chat_id in chat_ids:
         try:
             response = requests.post(
-                f"{TG_API_URL}{token}/sendMessage",
-                json={"chat_id": chat_id, **payload_base},
+                f"{TG_API_URL}{token}/{method}",
+                json={"chat_id": chat_id, **payload},
                 timeout=10,
             )
             if response.status_code != 200:
-                logger.error(f"Telegram notification failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
-                success = False
+                logger.log(level, f"Telegram {method} failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
+                failed.append(chat_id)
         except requests.RequestException as e:
-            logger.error(f"Telegram notification request failed for {chat_id}: {e}")
-            success = False
-    return success
+            logger.log(level, f"Telegram {method} request failed for {chat_id}: {e}")
+            failed.append(chat_id)
+    return failed
+
+
+# Sends a Telegram text message via the Bot API.
+# chat_id can be a single id or a list of ids. True if every chat got it.
+def send_telegram_message(tg_config: dict, body: str, reply_markup: dict | None = None) -> bool:
+    payload = {"text": body}
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+    return not _send_each(tg_config["bot_token"], "sendMessage", _chat_ids(tg_config), payload)
 
 
 # Sends a Telegram photo message with caption via the Bot API.
-# chat_id can be a single id or a list of ids.
+# chat_id can be a single id or a list of ids. True if every chat got it.
 def send_telegram_photo(tg_config: dict, image_url: str, caption: str, reply_markup: dict | None = None) -> bool:
-    token = tg_config["bot_token"]
-
-    payload_base = {"photo": image_url, "caption": caption[:1024]}
+    payload = {"photo": image_url, "caption": caption[:1024]}
     if reply_markup is not None:
-        payload_base["reply_markup"] = reply_markup
-
-    success = True
-    for chat_id in _chat_ids(tg_config):
-        try:
-            response = requests.post(
-                f"{TG_API_URL}{token}/sendPhoto",
-                json={"chat_id": chat_id, **payload_base},
-                timeout=10,
-            )
-            if response.status_code != 200:
-                logger.warning(f"Telegram photo send failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
-                success = False
-        except requests.RequestException as e:
-            logger.warning(f"Telegram photo request failed for {chat_id}: {e}")
-            success = False
-    return success
+        payload["reply_markup"] = reply_markup
+    return not _send_each(tg_config["bot_token"], "sendPhoto", _chat_ids(tg_config), payload, logging.WARNING)
 
 
 # Formats a euro amount the German way: 12.5 → "12,50 €".
@@ -182,27 +168,33 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
 
 
 # Sends a Telegram notification for a new listing, with photo if available,
-# to every recipient that hasn't paused notifications.
+# to every recipient that hasn't paused notifications. Recipients the photo
+# couldn't be sent to get it as text — only those, so nobody gets it twice.
+# Returns True if at least one recipient got the listing.
 def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> bool:
     recipients = active_chat_ids(tg_config)
     if not recipients:
         logger.info(f"Listing {listing.listing_id} not sent — all recipients paused")
         return False
-    tg_config = {**tg_config, "chat_id": recipients}
+    token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
+    missing = recipients
     if listing.image_url:
-        success = send_telegram_photo(tg_config, listing.image_url, body)
-        if success:
+        payload = {"photo": listing.image_url, "caption": body[:1024]}
+        missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
+        if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")
-            return True
-        # Fall back to text if photo send fails
-        logger.warning(f"Photo send failed for {listing.listing_id}, falling back to text")
+        if missing:
+            logger.warning(f"Photo send failed for {listing.listing_id} to {', '.join(missing)}, falling back to text")
 
-    success = send_telegram_message(tg_config, body)
-    if success:
-        logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
-    return success
+    if missing:
+        text_failed = _send_each(token, "sendMessage", missing, {"text": body})
+        if len(text_failed) < len(missing):
+            logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
+        missing = text_failed
+
+    return len(missing) < len(recipients)
 
 
 # Sends a startup confirmation Telegram message.

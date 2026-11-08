@@ -26,18 +26,7 @@
       ],
       "min_price": 0,
       "max_price": 10,
-      "enabled": true,
-      "colors_blocked": [
-        "Schwarz"
-      ],
-      "keywords_blocked": [
-        "schwarz",
-        "black",
-        "noir",
-        "nero",
-        "negro",
-        "zwart"
-      ]
+      "enabled": true
     },
     {
       "name": "True Religion Jeans",
@@ -65,18 +54,7 @@
       ],
       "min_price": 0,
       "max_price": 25,
-      "enabled": true,
-      "colors_blocked": [
-        "Schwarz"
-      ],
-      "keywords_blocked": [
-        "schwarz",
-        "black",
-        "noir",
-        "nero",
-        "negro",
-        "zwart"
-      ]
+      "enabled": true
     }
   ],
   "settings": {
@@ -85,24 +63,7 @@
     "check_interval_minutes": 1,
     "max_listing_age_hours": 5,
     "seen_listings_file": "data/seen_listings.json",
-    "log_file": "logs/bot.log",
-    "keywords_blocked": [
-      "fake",
-      "replika",
-      "replica",
-      "1:1",
-      "kopie",
-      "nachgemacht",
-      "inspired",
-      "dupe",
-      "loch",
-      "löcher",
-      "fleck",
-      "flecken",
-      "kaputt",
-      "defekt",
-      "gerissen"
-    ]
+    "log_file": "logs/bot.log"
   },
   "telegram": {}
 }

@@ -161,15 +161,30 @@ function showToast(msg, type = "success") {
 // Searches list
 // ---------------------------------------------------------------------------
 
+let lastSearchesJson = null;
+
 // Fetches the list of searches from /api/searches and passes them to renderSearches().
+// Polled, so searches added or deleted via Telegram show up without a reload.
+// Skips re-rendering while nothing changed or while a price field is being
+// edited (re-rendering would throw away what is being typed).
 async function fetchSearches() {
   try {
     const res = await fetch("/api/searches");
     const searches = await res.json();
+    const json = JSON.stringify(searches);
+    const editing = document.activeElement?.classList.contains("price-input");
+    if (json === lastSearchesJson || editing) return;
+    lastSearchesJson = json;
     renderSearches(searches);
   } catch (_) {
     /* ignore */
   }
+}
+
+// Reads a price input: "12,5" / "12.5" → 12.5, empty or invalid → 0 (= no limit).
+function parsePrice(value) {
+  const n = parseFloat(String(value).replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 // Builds the search list DOM — one row per search with a name label, min/max price inputs, and toggle.
@@ -195,6 +210,7 @@ function renderSearches(searches) {
     minInput.placeholder = "min €";
     minInput.title = "Min price (€)";
     minInput.min = "0";
+    minInput.step = "any";
 
     const maxInput = document.createElement("input");
     maxInput.type = "number";
@@ -203,16 +219,19 @@ function renderSearches(searches) {
     maxInput.placeholder = "max €";
     maxInput.title = "Max price (€)";
     maxInput.min = "0";
+    maxInput.step = "any";
 
     priceWrap.appendChild(minInput);
     priceWrap.appendChild(maxInput);
 
-    // Generic save handler — saves any single price field on blur or Enter
+    // Generic save handler — saves any single price field on blur or Enter.
+    // Compares numbers, not text: just focusing a field must never change
+    // the price (e.g. round 12.5 down to 12, or turn an empty field into 0).
     function makeSaveHandler(input, field) {
-      let orig = String(input.value);
+      let orig = parsePrice(input.value);
       async function save() {
-        const v = parseInt(input.value) || 0;
-        if (String(v) === orig) return;
+        const v = parsePrice(input.value);
+        if (v === orig) return;
         input.classList.add("saving");
         try {
           const res = await fetch("/api/searches/price", {
@@ -223,13 +242,13 @@ function renderSearches(searches) {
           const data = await res.json();
           if (!data.ok) {
             showToast(data.error || "Save failed", "error");
-            input.value = orig;
+            input.value = orig || "";
           } else {
-            orig = String(v);
+            orig = v;
             showToast(`${s.name} updated`);
           }
         } catch (_) {
-          input.value = orig;
+          input.value = orig || "";
         } finally {
           input.classList.remove("saving");
         }
@@ -320,4 +339,5 @@ document.addEventListener("DOMContentLoaded", () => {
   fetchStatus();
   fetchSearches();
   setInterval(fetchStatus, 3000);
+  setInterval(fetchSearches, 10000);
 });
