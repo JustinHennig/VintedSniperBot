@@ -175,9 +175,6 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
     if seller:
         lines.append(f"👤 {' · '.join(seller)}")
 
-    # AI warning (possible fake, damage mentioned in title …)
-    if listing.ai_warning:
-        lines.append(f"⚠️ {listing.ai_warning}")
 
     lines.append(listing.url)
 

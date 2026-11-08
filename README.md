@@ -2,7 +2,7 @@
 
 Überwacht Vinted automatisch und sendet Telegram-Benachrichtigungen, sobald neue Inserate zu deinen Suchen erscheinen, die zu Preis- und Keyword-Filtern passen. Gedacht für den Wiederverkauf von Kleidung, Schuhen und Accessoires.
 
-Benachrichtigungen werden über die **Telegram Bot API** versendet — inklusive Fernsteuerung (stop/start/status per Nachricht) ganz ohne öffentlich erreichbaren Webhook, da per Long Polling abgefragt wird. Optional bewertet eine **Groq AI** jedes Inserat mit einem Wiederverkaufscore (1–10) und warnt vor möglichen Fälschungen.
+Benachrichtigungen werden über die **Telegram Bot API** versendet — inklusive Fernsteuerung (stop/start/status per Nachricht) ganz ohne öffentlich erreichbaren Webhook, da per Long Polling abgefragt wird.
 
 Die Oberfläche ist ein lokales Web-Dashboard — kein separates Tool notwendig.
 
@@ -22,7 +22,6 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 ```json
 {
-  "groq_api_key": "dein-groq-api-key",
   "telegram": {
     "bot_token": "dein-telegram-bot-token",
     "chat_id": ["123456789"]
@@ -32,7 +31,6 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 - **Telegram Bot**: Bei [@BotFather](https://t.me/BotFather) in Telegram `/newbot` schicken, Namen vergeben — du bekommst den `bot_token`.
 - **chat_id**: Schick deinem neuen Bot irgendeine Nachricht, dann `https://api.telegram.org/bot<TOKEN>/getUpdates` im Browser öffnen — die `chat.id` steht in der Antwort. Alternativ Nachricht an [@userinfobot](https://t.me/userinfobot) schicken, um die eigene ID zu erfahren.
-- **Groq API Key**: Kostenlos auf [console.groq.com](https://console.groq.com) erstellen. Wenn kein Key angegeben wird, läuft der Bot ohne KI-Scoring.
 - `chat_id` kann eine einzelne ID/String oder eine Liste von IDs sein — für mehrere Empfänger.
 
 ### 3. config.json anpassen
@@ -65,7 +63,7 @@ Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist
 }
 ```
 
-> Sensitive Felder (`bot_token`, `chat_id`, `groq_api_key`) gehören in `credentials.json`, nicht in `config.json`.
+> Sensitive Felder (`bot_token`, `chat_id`) gehören in `credentials.json`, nicht in `config.json`.
 
 ### 4. Bot starten
 
@@ -73,7 +71,7 @@ Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist
 python server.py
 ```
 
-Öffne dann **http://localhost:5001** im Browser (Port über `settings.port` änderbar). Über das Dashboard kannst du den Bot starten/stoppen, das Prüfintervall ändern und Suchen anlegen, ein-/ausschalten und deren Preise ändern.
+Öffne dann **http://localhost:5001** im Browser (Port über `settings.port` änderbar). Über das Dashboard kannst du den Bot starten/stoppen, das Prüfintervall ändern und Suchen ein-/ausschalten und deren Preise ändern. Neue Suchen werden nur per Vinted-Link über Telegram angelegt (siehe unten).
 
 ---
 
@@ -114,8 +112,6 @@ python server.py
 | `keywords_blocked`        | Globale Blacklist (Fälschungen, Löcher, Flecken …) — gilt für alle Suchen. Verneinungen wie „kein Fake“ oder „fleckenfrei“ werden erkannt | `["fake", "loch", …]` |
 | `port`                    | Port des Web-Dashboards (5001, damit er neben dem Kleinanzeigen-Bot auf 5000 laufen kann) | `5001` |
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
-| `groq_api_key`            | Groq API Key (alternativ in `credentials.json` eintragen)                                        | `""`                      |
-| `ai_score_skip_threshold` | KI-Score (1–10), bei dem/darunter ein Fund automatisch übersprungen statt gemeldet wird          | `2`                       |
 
 ---
 
@@ -141,7 +137,6 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 - Preis-, Kategorie-, Marken-, Größen- und Zustandsfilter werden direkt an Vinted übergeben.
 - Vinted zeigt in den Suchergebnissen kein Einstelldatum. Deshalb gilt: **Der erste Durchlauf einer neuen Suche markiert alle aktuell vorhandenen Inserate als gesehen**, ohne Benachrichtigung. Ab dem zweiten Durchlauf werden nur Inserate gemeldet, die neu dazugekommen sind.
 - Alle Suchen laufen **parallel** (Thread Pool mit `max_workers` Threads).
-- Optional bewertet die **Groq AI** das Inserat (Marke, Größe, Zustand, Preis) mit einem Score von 1–10 und warnt bei Fälschungshinweisen oder Mängeln. Ein Score ≤ `ai_score_skip_threshold` führt zum automatischen Überspringen.
 - Für Inserate, die die Filter bestehen, lädt der Bot zusätzlich die Inseratsseite: Hochladezeit, Farbe, Versandpreis und Verkäuferbewertung. Zu alte Inserate (z.B. nach einer Preissenkung wieder aufgetaucht), gesperrte Farben und ein Gesamtpreis über `max_price` werden dort aussortiert.
 - Benachrichtigungen werden als Telegram-Nachricht mit Bild versendet; schlägt das fehl, nur als Text.
 - `data/seen_listings.json` speichert pro Suche, welche Inserate schon geprüft wurden, und welche schon gemeldet wurden (keine doppelten Meldungen). Einträge älter als 7 Tage werden beim Start bereinigt.
@@ -153,14 +148,15 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 ```
 VintedResellingBot/
 ├── server.py               — Flask-Webserver & Bot-Steuerung (Einstiegspunkt)
-├── config.json             — Suchen, Einstellungen, Telegram-Platzhalter
+├── config.example.json     — Vorlage für config.json (Suchen, Einstellungen)
+├── config.json             — Eigene Suchen & Einstellungen (gitignored, vom Bot geändert)
+├── deploy/                 — systemd-Units & Auto-Updater für den Raspberry Pi
 ├── credentials.json        — Sensitive Zugangsdaten (gitignored)
 ├── requirements.txt        — Python-Abhängigkeiten
 ├── bot/
 │   ├── main.py             — Orchestrierung, Config-Laden, Seen-Listings
 │   ├── scraper.py          — Vinted-Scraper & Angebotsfilter
-│   ├── notifier.py         — Telegram Bot API Benachrichtigungen
-│   └── ai_scorer.py        — Groq AI Scoring (1–10)
+│   └── notifier.py         — Telegram Bot API Benachrichtigungen
 ├── frontend/
 │   ├── index.html          — Dashboard (Start/Stop, Suchen, Status)
 │   ├── log.html / log.js   — Log-Viewer

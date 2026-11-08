@@ -107,8 +107,6 @@ class Listing:
     seller_review_count: Optional[int] = None
     age_hours: Optional[float] = None  # Time since upload, from the item page's "Hochgeladen" field
     color: str = ""  # Item page's "Farbe" field, e.g. "Blau" or "Schwarz, Grau"
-    ai_score: Optional[int] = None  # 1-10 resale value score from Groq (None = not scored)
-    ai_warning: str = ""  # Non-empty when Groq spotted a problem (fake, damage, overpriced …)
 
 
 # ---------------------------------------------------------------------------
@@ -401,10 +399,12 @@ def _fetch_seller_from_api(listing: Listing) -> None:
         listing.seller_rating = float(user.get("feedback_reputation") or 0) * 5
 
 
-# Loads the item page of a listing and fills in shipping price and seller
-# info. Called only for listings that are about to be notified, as each call
-# is an extra request. Failures are logged and leave the fields at None.
-def fetch_item_details(listing: Listing) -> None:
+# Loads the item page of a listing and fills in upload age, color, shipping
+# price and seller info. Called only for listings that passed the cheap
+# filters, as each call is an extra request. Returns False if the page
+# couldn't be loaded (logged) — the caller must not treat the listing as
+# checked then, since its age is unknown.
+def fetch_item_details(listing: Listing) -> bool:
     try:
         payload = _rsc_payload(_http_get(listing.url))
         listing.shipping_price, listing.shipping_from = _parse_shipping(payload)
@@ -422,8 +422,40 @@ def fetch_item_details(listing: Listing) -> None:
             listing.seller_name = m.group(3)
         else:
             _fetch_seller_from_api(listing)
+        return True
     except (requests.RequestException, ValueError) as e:
         logger.warning(f"Could not load details for listing {listing.listing_id}: {e}")
+        return False
+
+
+# Vinted hands out roughly 600k-850k new listing IDs per hour (measured Nov
+# 2026). The upper end is used so age estimates err on the young side and a
+# fresh listing is never skipped because of the estimate alone.
+IDS_PER_HOUR = 900_000
+
+
+# Returns the ID of the newest listing on all of Vinted — the reference for
+# estimate_age_hours() — or None if the page couldn't be loaded.
+def fetch_newest_listing_id() -> Optional[int]:
+    try:
+        items = extract_catalog_items(_http_get(f"{BASE_URL}/catalog?order=newest_first"))
+    except requests.RequestException as e:
+        logger.warning(f"Could not load newest listings for age estimates: {e}")
+        return None
+    ids = []
+    for raw in items or []:
+        item = raw.get("productItem") or raw
+        if not item.get("isPromoted") and str(item.get("id", "")).isdigit():
+            ids.append(int(item["id"]))
+    return max(ids) if ids else None
+
+
+# Estimates a listing's age in hours from how far its ID lies behind the
+# newest listing ID. Returns None without a reference ID.
+def estimate_age_hours(listing_id: str, newest_id: Optional[int]) -> Optional[float]:
+    if newest_id is None or not listing_id.isdigit():
+        return None
+    return max(0, newest_id - int(listing_id)) / IDS_PER_HOUR
 
 
 # ---------------------------------------------------------------------------

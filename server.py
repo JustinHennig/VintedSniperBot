@@ -275,47 +275,6 @@ def api_searches_price():
     return jsonify({"ok": True, "name": name, **updates})
 
 
-# Adds a new search entry and persists it to config.json.
-@app.route("/api/searches/add", methods=["POST"])
-def api_searches_add():
-    data = request.get_json(silent=True) or {}
-    name = (data.get("name") or "").strip()
-    if not name:
-        return jsonify({"ok": False, "error": "name is required"}), 400
-
-    query = (data.get("query") or "").strip() or name.lower()
-
-    try:
-        min_price = int(data.get("min_price") or 0)
-        max_price = int(data.get("max_price") or 0)
-    except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "prices must be numbers"}), 400
-
-    if min_price < 0 or max_price < 0:
-        return jsonify({"ok": False, "error": "prices must be ≥ 0"}), 400
-
-    with _lock:
-        for s in _config.get("searches", []):
-            if s.get("name") == name:
-                return jsonify({"ok": False, "error": "A search with that name already exists"}), 409
-
-        new_search = {
-            "name": name,
-            "query": query,
-            "min_price": min_price,
-            "max_price": max_price,
-            "enabled": True,
-        }
-        _config.setdefault("searches", []).append(new_search)
-        try:
-            _save_config()
-        except Exception as exc:
-            _config["searches"].pop()
-            return jsonify({"ok": False, "error": str(exc)}), 500
-
-    return jsonify({"ok": True, "search": new_search})
-
-
 # Clears the seen listings in memory and on disk so the bot re-evaluates all listings.
 # If the bot is running it is stopped first, the set is cleared, then the bot
 # is restarted — this prevents a concurrent save_seen_listings call from

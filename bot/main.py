@@ -17,8 +17,15 @@ from threading import Lock
 import schedule
 
 from bot.notifier import active_chat_ids, notify_new_listing, send_startup_message, validate_telegram_config
-from bot.scraper import check_item_details, fetch_item_details, fetch_listings, has_search_criteria, is_good_deal
-from bot.ai_scorer import score_listing
+from bot.scraper import (
+    check_item_details,
+    estimate_age_hours,
+    fetch_item_details,
+    fetch_listings,
+    fetch_newest_listing_id,
+    has_search_criteria,
+    is_good_deal,
+)
 
 CONFIG_FILE = Path(__file__).parent.parent / "config.json"
 # Template tracked in git. config.json itself is gitignored because the bot
@@ -29,6 +36,11 @@ CREDENTIALS_FILE = Path(__file__).parent.parent / "credentials.json"
 
 logger = logging.getLogger(__name__)
 _seen_lock = Lock()
+
+# How often a listing's item page may fail to load (Vinted 404/429 hiccups)
+# before it is given up. Until then it is re-checked in the next cycle.
+MAX_DETAIL_ATTEMPTS = 3
+_detail_failures: dict[str, int] = {}  # listing id → failed attempts
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -64,9 +76,6 @@ def load_config() -> dict:
     if CREDENTIALS_FILE.exists():
         with CREDENTIALS_FILE.open(encoding="utf-8") as f:
             creds = json.load(f)
-        # Merge groq_api_key into settings
-        if creds.get("groq_api_key"):
-            config.setdefault("settings", {})["groq_api_key"] = creds["groq_api_key"]
         # Merge telegram block (deep merge — credentials values win)
         if creds.get("telegram"):
             config.setdefault("telegram", {}).update(
@@ -85,8 +94,6 @@ def config_without_credentials(config: dict) -> dict:
         return stripped
     with CREDENTIALS_FILE.open(encoding="utf-8") as f:
         creds = json.load(f)
-    if creds.get("groq_api_key"):
-        stripped.get("settings", {}).pop("groq_api_key", None)
     for key, value in (creds.get("telegram") or {}).items():
         if value:
             stripped.get("telegram", {}).pop(key, None)
@@ -185,9 +192,8 @@ def check_search(
     seen_file: str,
     global_blocked: list[str],
     stop_event,
-    groq_api_key: str = "",
-    ai_score_skip_threshold: int = 2,
     max_age_hours: float = 5,
+    newest_id: int | None = None,
 ) -> None:
     name = search_config.get("name") or search_config.get("query") or "?"
 
@@ -263,30 +269,41 @@ def check_search(
             break
 
         # Everyone paused: keep marking listings as seen (so resuming doesn't
-        # flood old listings) but skip the AI call and item page request.
+        # flood old listings) but skip the item page request.
         if not active_chat_ids(tg_config):
             logger.info(f"Skipped listing {listing.listing_id}: all recipients paused")
             continue
 
-        # Item page: upload time, shipping price, color, seller rating
-        fetch_item_details(listing)
+        # Vinted's newest-first list also brings back old listings (price cuts,
+        # bumps). Their age is estimated from the listing ID first, so clearly
+        # old ones don't cost an item page request each — too many of those
+        # requests get the bot rate-limited (HTTP 429).
+        est_age = estimate_age_hours(listing.listing_id, newest_id)
+        if max_age_hours and est_age is not None and est_age > max_age_hours * 2:
+            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': wahrscheinlich zu alt (geschätzt ~{est_age:.0f} h)")
+            continue
+
+        # Item page: upload time, shipping price, color, seller rating.
+        # Without it the age is unknown, so the listing is never sent blind.
+        if not fetch_item_details(listing):
+            failures = _detail_failures.get(listing.listing_id, 0) + 1
+            if failures < MAX_DETAIL_ATTEMPTS:
+                _detail_failures[listing.listing_id] = failures
+                with _seen_lock:
+                    seen.discard(key)  # check again next cycle
+                logger.info(f"Listing {listing.listing_id}: details not loadable — retry next cycle ({failures}/{MAX_DETAIL_ATTEMPTS})")
+            else:
+                _detail_failures.pop(listing.listing_id, None)
+                logger.info(f"Skipped listing {listing.listing_id}: details not loadable after {MAX_DETAIL_ATTEMPTS} attempts")
+            continue
+        _detail_failures.pop(listing.listing_id, None)
+        if listing.age_hours is None:
+            listing.age_hours = est_age  # upload time missing on the page
+
         good, reason = check_item_details(listing, search_config, max_age_hours)
         if not good:
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
             continue
-
-        # AI scoring — only runs if a Groq API key is configured
-        if groq_api_key:
-            score, warning = score_listing(listing, groq_api_key, name)
-            listing.ai_score = score
-            listing.ai_warning = warning
-            logger.info(f"AI score for {listing.listing_id}: {score}/10 — warning: '{warning}'")
-
-            # Auto-skip clear rejects (e.g. fakes) instead of just displaying a
-            # low score.
-            if score is not None and score <= ai_score_skip_threshold:
-                logger.info(f"Skipped listing {listing.listing_id} — AI score {score}/10 too low: {warning}")
-                continue
 
         # Reserve the plain listing ID so a parallel search can't notify the same listing again
         with _seen_lock:
@@ -318,17 +335,17 @@ def run_all_searches(config: dict, seen: set[str], stop_event=None) -> None:
     seen_file = settings.get("seen_listings_file", "seen_listings.json")
     global_blocked = settings.get("keywords_blocked", [])
     max_workers = settings.get("max_workers", 3)
-    groq_api_key = settings.get("groq_api_key", "")
-    ai_score_skip_threshold = settings.get("ai_score_skip_threshold", 2)
     max_age_hours = settings.get("max_listing_age_hours", 5)
 
     active_searches = [s for s in config.get("searches", []) if s.get("enabled", True)]
+    # Reference for listing age estimates, fetched once per cycle
+    newest_id = fetch_newest_listing_id() if active_searches else None
 
     def _run(search):
         try:
             check_search(
                 search, seen, tg_config, seen_file, global_blocked, stop_event,
-                groq_api_key, ai_score_skip_threshold, max_age_hours,
+                max_age_hours, newest_id,
             )
         except Exception as e:
             logger.error(

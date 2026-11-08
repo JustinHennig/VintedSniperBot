@@ -86,7 +86,6 @@
     "max_listing_age_hours": 5,
     "seen_listings_file": "data/seen_listings.json",
     "log_file": "logs/bot.log",
-    "ai_score_skip_threshold": 2,
     "keywords_blocked": [
       "fake",
       "replika",

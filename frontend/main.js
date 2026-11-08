@@ -288,114 +288,6 @@ async function toggleSearch(name, checkbox, row) {
 }
 
 // ---------------------------------------------------------------------------
-// Add Search modal
-// ---------------------------------------------------------------------------
-
-function openAddModal() {
-  document.getElementById("newSearchName").value = "";
-  document.getElementById("newSearchQuery").value = "";
-  document.getElementById("newSearchMinPrice").value = "";
-  document.getElementById("newSearchMaxPrice").value = "";
-  document.getElementById("addSearchModal").style.display = "flex";
-  document.getElementById("newSearchName").focus();
-}
-
-function closeAddModal() {
-  document.getElementById("addSearchModal").style.display = "none";
-}
-
-async function addSearch() {
-  const name = document.getElementById("newSearchName").value.trim();
-  if (!name) {
-    showToast("Name is required", "error");
-    return;
-  }
-  const payload = {
-    name,
-    query: document.getElementById("newSearchQuery").value.trim(),
-    min_price:
-      parseInt(document.getElementById("newSearchMinPrice").value) || 0,
-    max_price:
-      parseInt(document.getElementById("newSearchMaxPrice").value) || 0,
-  };
-  const btn = document.getElementById("addSearchSubmitBtn");
-  btn.disabled = true;
-  try {
-    const res = await fetch("/api/searches/add", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      showToast(data.error || "Add failed", "error");
-    } else {
-      closeAddModal();
-      showToast(`"${name}" added`);
-      fetchSearches();
-    }
-  } catch (_) {
-    showToast("Request failed", "error");
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Add Search modal
-// ---------------------------------------------------------------------------
-
-function openAddModal() {
-  document.getElementById("newSearchName").value = "";
-  document.getElementById("newSearchQuery").value = "";
-  document.getElementById("newSearchMinPrice").value = "";
-  document.getElementById("newSearchMaxPrice").value = "";
-  document.getElementById("addSearchModal").style.display = "flex";
-  document.getElementById("newSearchName").focus();
-}
-
-function closeAddModal() {
-  document.getElementById("addSearchModal").style.display = "none";
-}
-
-async function addSearch() {
-  const name = document.getElementById("newSearchName").value.trim();
-  if (!name) {
-    showToast("Name is required", "error");
-    return;
-  }
-  const payload = {
-    name,
-    query: document.getElementById("newSearchQuery").value.trim(),
-    min_price:
-      parseInt(document.getElementById("newSearchMinPrice").value) || 0,
-    max_price:
-      parseInt(document.getElementById("newSearchMaxPrice").value) || 0,
-  };
-  const btn = document.getElementById("addSearchSubmitBtn");
-  btn.disabled = true;
-  try {
-    const res = await fetch("/api/searches/add", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      showToast(data.error || "Add failed", "error");
-    } else {
-      closeAddModal();
-      showToast(`"${name}" added`);
-      fetchSearches();
-    }
-  } catch (_) {
-    showToast("Request failed", "error");
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Clears the seen listings file so the bot will re-check all listings.
 async function clearSeenListings() {
   if (
@@ -424,21 +316,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document
     .getElementById("clearSeenBtn")
     .addEventListener("click", clearSeenListings);
-  document
-    .getElementById("addSearchBtn")
-    .addEventListener("click", openAddModal);
-  document
-    .getElementById("modalCloseBtn")
-    .addEventListener("click", closeAddModal);
-  document
-    .getElementById("addSearchSubmitBtn")
-    .addEventListener("click", addSearch);
-  document.getElementById("addSearchModal").addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) closeAddModal();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeAddModal();
-  });
 
   fetchStatus();
   fetchSearches();
