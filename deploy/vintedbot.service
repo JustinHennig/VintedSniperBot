@@ -1,0 +1,15 @@
+[Unit]
+Description=VintedSniperBot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=justinhennig
+WorkingDirectory=/home/justinhennig/VintedSniperBot
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=/home/justinhennig/VintedSniperBot/.venv/bin/python3 /home/justinhennig/VintedSniperBot/server.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

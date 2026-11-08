@@ -37,6 +37,8 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 ### 3. config.json anpassen
 
+Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist gitignored, weil der Bot sie selbst ändert).
+
 `config.json` enthält alle Suchen und allgemeinen Einstellungen. Enthalten ist nur eine deaktivierte Beispielsuche — Suchen lassen sich auch direkt im Dashboard anlegen.
 
 ```json
@@ -114,6 +116,22 @@ python server.py
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
 | `groq_api_key`            | Groq API Key (alternativ in `credentials.json` eintragen)                                        | `""`                      |
 | `ai_score_skip_threshold` | KI-Score (1–10), bei dem/darunter ein Fund automatisch übersprungen statt gemeldet wird          | `2`                       |
+
+---
+
+## Betrieb auf dem Raspberry Pi
+
+Der Bot läuft auf dem Pi in `~/VintedSniperBot` als systemd-Dienst `vintedbot` (Port 5001). Die Dateien in `deploy/` sind die Vorlagen dafür.
+
+- **Automatische Updates:** `vintedbot-update.timer` startet alle 5 Minuten `deploy/update.sh`. Gibt es neue Commits auf `main`, holt das Skript sie (`git reset --hard origin/main`), installiert bei geänderter `requirements.txt` die Pakete neu und startet den Bot neu. Also einfach pushen — spätestens 5 Minuten später läuft der neue Stand auf dem Pi.
+- **Nicht im Repo, bleiben lokal:** `config.json` (wird beim ersten Start aus `config.example.json` erstellt und danach vom Bot selbst geändert), `credentials.json`, `data/`, `logs/`. Direkte Änderungen an anderen Dateien auf dem Pi werden beim nächsten Update überschrieben.
+- Zugriff auf das private Repo über einen Deploy-Key (nur Lesen) in `~/.ssh/vintedbot_deploy`.
+
+```bash
+sudo systemctl restart vintedbot             # Bot neu starten
+tail -f ~/VintedSniperBot/logs/bot.log       # Bot-Log
+journalctl -u vintedbot-update -n 20         # Update-Log
+```
 
 ---
 

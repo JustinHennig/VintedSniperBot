@@ -5,6 +5,7 @@
 
 import json
 import logging
+import shutil
 import sys
 import time
 import traceback
@@ -20,6 +21,10 @@ from bot.scraper import check_item_details, fetch_item_details, fetch_listings, 
 from bot.ai_scorer import score_listing
 
 CONFIG_FILE = Path(__file__).parent.parent / "config.json"
+# Template tracked in git. config.json itself is gitignored because the bot
+# edits it at runtime (dashboard, Telegram) — tracking it would make every
+# deployment's git pull conflict with those edits.
+CONFIG_EXAMPLE_FILE = Path(__file__).parent.parent / "config.example.json"
 CREDENTIALS_FILE = Path(__file__).parent.parent / "credentials.json"
 
 logger = logging.getLogger(__name__)
@@ -46,8 +51,12 @@ def setup_logging(log_file: str) -> None:
 # credentials.json is gitignored and holds API keys / tokens.
 def load_config() -> dict:
     if not CONFIG_FILE.exists():
-        print(f"[ERROR] Konfigurationsdatei nicht gefunden: {CONFIG_FILE}")
-        sys.exit(1)
+        if not CONFIG_EXAMPLE_FILE.exists():
+            print(f"[ERROR] Konfigurationsdatei nicht gefunden: {CONFIG_FILE}")
+            sys.exit(1)
+        # First start of a fresh checkout: begin with the template
+        shutil.copyfile(CONFIG_EXAMPLE_FILE, CONFIG_FILE)
+        print(f"[INFO] {CONFIG_FILE.name} aus {CONFIG_EXAMPLE_FILE.name} erstellt.")
     with CONFIG_FILE.open(encoding="utf-8") as f:
         config = json.load(f)
 
