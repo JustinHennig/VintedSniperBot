@@ -1,0 +1,630 @@
+/* ---------------------------------------------------------------------------
+   Design tokens — all colours, radii, and spacing defined here as CSS variables.
+   --------------------------------------------------------------------------- */
+:root {
+  --bg: #090b11;
+  --card: #0f1219;
+  --card-inner: #141720;
+  --border: #1c2030;
+  --border-mid: #252b3d;
+  --text: #e2e8f0;
+  --text-muted: #64748b;
+  --text-dim: #94a3b8;
+  --accent: #6366f1;
+  --accent-hover: #4f46e5;
+  --green: #4ade80;
+  --green-bg: #052e16;
+  --green-dim: rgba(74, 222, 128, 0.12);
+  --green-ring: rgba(74, 222, 128, 0.25);
+  --red: #f87171;
+  --red-bg: #450a0a;
+  --red-dim: rgba(248, 113, 113, 0.12);
+  --red-ring: rgba(248, 113, 113, 0.25);
+  --r-lg: 14px;
+  --r-md: 9px;
+  --r-sm: 6px;
+  --r-xs: 4px;
+}
+
+/* -- Reset & base ---------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+
+/* -- Card ------------------------------------------------ */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 24px;
+  width: 480px;
+  max-width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+/* -- Header ---------------------------------------------- */
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.logo-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+h1 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--text);
+}
+
+/* -- Badge ----------------------------------------------- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  transition:
+    background 0.3s,
+    color 0.3s;
+}
+.badge.running {
+  background: var(--green-dim);
+  color: var(--green);
+  border: 1px solid var(--green-ring);
+}
+.badge.stopped {
+  background: var(--red-dim);
+  color: var(--red);
+  border: 1px solid var(--red-ring);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dot.pulse {
+  animation: pulse 1.8s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* -- Control row ----------------------------------------- */
+
+.control-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+.btn-toggle {
+  flex: 1;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  border: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    filter 0.15s,
+    transform 0.1s;
+  letter-spacing: 0.01em;
+}
+.btn-toggle:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.btn-toggle:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-toggle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn-toggle.start {
+  background: var(--green);
+  color: var(--green-bg);
+}
+.btn-toggle.stop {
+  background: var(--red);
+  color: var(--red-bg);
+}
+.btn-toggle.pending {
+  background: var(--card-inner);
+  color: var(--text-dim);
+  border: 1px solid var(--border-mid);
+}
+
+/* interval pill */
+.interval-group {
+  display: flex;
+  align-items: center;
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-md);
+  padding: 0 4px 0 11px;
+  gap: 3px;
+}
+
+.interval-input {
+  width: 34px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-family: inherit;
+  outline: none;
+  appearance: textfield; /* standard */
+  -moz-appearance: textfield;
+}
+.interval-input::-webkit-outer-spin-button,
+.interval-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+}
+
+.interval-unit {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.btn-set {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: calc(var(--r-md) - 3px);
+  transition: background 0.15s;
+  white-space: nowrap;
+  margin: 3px;
+}
+.btn-set:hover {
+  background: var(--accent-hover);
+}
+
+/* Danger button (clear seen listings) */
+.btn-danger {
+  background: transparent;
+  color: var(--red);
+  border: 1px solid var(--red-ring);
+  padding: 5px 11px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition:
+    background 0.15s,
+    color 0.15s;
+  white-space: nowrap;
+}
+.btn-danger:hover {
+  background: var(--red-dim);
+}
+.btn-danger:active {
+  transform: scale(0.97);
+}
+
+/* -- Log viewer ------------------------------------------ */
+
+.log-page-card {
+  width: 860px; /* wider on the log page */
+}
+
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.log-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.log-lines-label,
+.autoscroll-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.log-lines-select {
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-xs);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-family: inherit;
+  padding: 3px 6px;
+  outline: none;
+  cursor: pointer;
+}
+
+.log-box {
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  height: 560px;
+  overflow-y: auto;
+  font-family: "Courier New", monospace;
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-all;
+  scroll-behavior: smooth;
+}
+
+.log-box .log-error {
+  color: var(--red);
+}
+.log-box .log-warning {
+  color: #f59e0b;
+}
+.log-box .log-info {
+  color: var(--text-muted);
+}
+
+.log-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+/* Row inside searches-section header */
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.section-header .section-label {
+  margin-bottom: 0;
+}
+
+/* -- Countdown ------------------------------------------- */
+
+.countdown {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  min-height: 1.1em;
+  margin-bottom: 18px;
+}
+.countdown span {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* -- Searches -------------------------------------------- */
+
+.searches-section {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.section-label {
+  font-size: 0.67rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.searches-list {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.searches-list::-webkit-scrollbar {
+  width: 3px;
+}
+.searches-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.searches-list::-webkit-scrollbar-thumb {
+  background: var(--border-mid);
+  border-radius: 3px;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: var(--r-sm);
+  transition: background 0.1s;
+}
+.search-row:hover {
+  background: var(--card-inner);
+}
+.search-row.disabled .search-name,
+.search-row.disabled .price-inputs {
+  opacity: 0.3;
+}
+
+.search-name {
+  flex: 1;
+  font-size: 0.83rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.price-inputs {
+  flex-shrink: 0;
+  display: flex;
+  gap: 4px;
+}
+
+.price-input {
+  width: 58px;
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-xs);
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  font-family: inherit;
+  padding: 4px 6px;
+  text-align: center;
+  outline: none;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+  appearance: textfield; /* standard */
+  -moz-appearance: textfield;
+}
+.price-input::-webkit-outer-spin-button,
+.price-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+}
+.price-input:focus {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.price-input.saving {
+  opacity: 0.4;
+}
+
+/* -- Toggle switch --------------------------------------- */
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.toggle-slider {
+  position: absolute;
+  inset: 0;
+  background: var(--border-mid);
+  border-radius: 18px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.toggle-slider::before {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  left: 3px;
+  bottom: 3px;
+  background: var(--text-muted);
+  border-radius: 50%;
+  transition:
+    transform 0.2s,
+    background 0.2s;
+}
+input:checked + .toggle-slider {
+  background: var(--green);
+}
+input:checked + .toggle-slider::before {
+  transform: translateX(14px);
+  background: var(--green-bg);
+}
+
+/* -- Toast ----------------------------------------------- */
+
+.toast {
+  margin-top: 14px;
+  font-size: 0.76rem;
+  min-height: 14px;
+  text-align: center;
+  transition: opacity 0.3s;
+}
+
+/* -- Add Search Modal ------------------------------------ */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+
+.modal {
+  background: var(--card);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-lg);
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  line-height: 1;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+.modal-close:hover {
+  color: var(--text);
+  background: var(--card-inner);
+}
+
+.modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.form-row {
+  display: flex;
+  gap: 10px;
+}
+
+.form-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.form-hint {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+.form-input {
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-family: inherit;
+  padding: 7px 10px;
+  outline: none;
+  width: 100%;
+  transition: border-color 0.15s;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.form-input::-webkit-outer-spin-button,
+.form-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+}
+.form-input:focus {
+  border-color: var(--accent);
+}
+.form-input::placeholder {
+  color: var(--text-muted);
+}
+
+.modal-footer {
+  padding: 12px 18px 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+.modal-footer .btn-set {
+  padding: 8px 20px;
+  font-size: 0.84rem;
+  margin: 0;
+}

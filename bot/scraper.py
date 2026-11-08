@@ -1,0 +1,551 @@
+# Vinted scraper: fetches catalog search pages, parses the item data Vinted
+# embeds in them into Listing objects, and applies deal-quality filters.
+import json
+import logging
+import re
+import threading
+import time
+from dataclasses import dataclass
+from typing import Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+BASE_URL = "https://www.vinted.de"
+
+# Browser-like HTTP headers sent with every request.
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/130.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+    "DNT": "1",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+# Retryable HTTP status codes (rate-limited or server-side transient errors)
+_RETRY_STATUSES = {429, 500, 502, 503, 504}
+# Status codes after which the session cookies are thrown away and fetched anew
+_SESSION_STATUSES = {401, 403}
+
+# Shared HTTP session. Vinted sets its session cookies on the first visit of
+# the start page; later catalog requests reuse them like a normal browser would.
+_session: Optional[requests.Session] = None
+_session_lock = threading.Lock()
+
+
+# Returns the shared session, creating it (and visiting the start page for
+# cookies) on first use or when reset is True.
+def _get_session(reset: bool = False) -> requests.Session:
+    global _session
+    with _session_lock:
+        if _session is None or reset:
+            session = requests.Session()
+            session.headers.update(HEADERS)
+            try:
+                session.get(f"{BASE_URL}/", timeout=15)
+            except requests.RequestException as e:
+                logger.warning(f"Could not open Vinted start page for session cookies: {e}")
+            _session = session
+        return _session
+
+
+# GET request with exponential backoff retry. Returns the decoded response body.
+# Retries on network errors and retryable HTTP status codes; on 401/403 the
+# session is recreated before the next attempt.
+# Raises requests.RequestException after all attempts are exhausted.
+def _http_get(url: str, retries: int = 3, base_delay: float = 2.0) -> str:
+    reset = False
+    for attempt in range(retries):
+        session = _get_session(reset=reset)
+        reset = False
+        try:
+            response = session.get(url, timeout=15)
+            if response.status_code in _SESSION_STATUSES:
+                reset = True
+                raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
+            if response.status_code in _RETRY_STATUSES:
+                raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
+            response.raise_for_status()
+            return response.content.decode("utf-8", errors="replace")
+        except requests.RequestException as e:
+            if attempt == retries - 1:
+                raise
+            delay = base_delay * (2 ** attempt)  # 2s, 4s, 8s …
+            logger.warning(f"Request failed ({e}), retrying in {delay:.0f}s …")
+            time.sleep(delay)
+    raise RuntimeError("unreachable")
+
+
+# Represents a single Vinted listing with all parsed fields.
+@dataclass
+class Listing:
+    listing_id: str
+    title: str
+    price: Optional[float]  # Item price as set by the seller
+    url: str
+    image_url: str
+    total_price: Optional[float] = None  # Price incl. Vinted buyer protection fee (without shipping)
+    brand: str = ""
+    size: str = ""
+    condition: str = ""  # e.g. "Neu, mit Etikett", "Sehr gut", "Gut"
+    seller_id: str = ""
+    is_business: bool = False  # True for commercial ("Pro") sellers
+    is_promoted: bool = False  # Paid "Push" listing, pinned above the newest results
+    favourite_count: int = 0
+    # Filled in by fetch_item_details() from the item page (None = unknown)
+    shipping_price: Optional[float] = None  # Cheapest shipping option
+    shipping_from: bool = False  # True if several shipping options exist ("ab 4,75 €")
+    seller_name: str = ""
+    seller_rating: Optional[float] = None  # 0-5 stars
+    seller_review_count: Optional[int] = None
+    age_hours: Optional[float] = None  # Time since upload, from the item page's "Hochgeladen" field
+    color: str = ""  # Item page's "Farbe" field, e.g. "Blau" or "Schwarz, Grau"
+    ai_score: Optional[int] = None  # 1-10 resale value score from Groq (None = not scored)
+    ai_warning: str = ""  # Non-empty when Groq spotted a problem (fake, damage, overpriced …)
+
+
+# ---------------------------------------------------------------------------
+# Search URL
+# ---------------------------------------------------------------------------
+
+# Optional list filters of a search entry → Vinted catalog URL parameter.
+# The IDs are the numbers Vinted puts in the URL when the filter is set in the
+# browser, e.g. ".../catalog?brand_ids[]=53&size_ids[]=207".
+LIST_FILTERS = {
+    "catalog_ids": "catalog[]",
+    "brand_ids": "brand_ids[]",
+    "size_ids": "size_ids[]",
+    "status_ids": "status_ids[]",
+    "color_ids": "color_ids[]",
+    "material_ids": "material_ids[]",
+}
+
+
+# Builds the Vinted catalog URL for a search entry, newest listings first, e.g.
+# https://www.vinted.de/catalog?search_text=nike+tech+fleece&order=newest_first&price_from=10&price_to=40&currency=EUR
+def build_search_url(search: dict, page: int = 0) -> str:
+    params: list[tuple[str, str]] = [("order", "newest_first")]
+    query = (search.get("query") or "").strip()
+    if query:
+        params.insert(0, ("search_text", query))
+    min_price = search.get("min_price")
+    max_price = search.get("max_price")
+    if min_price:
+        params.append(("price_from", str(min_price)))
+    if max_price:
+        params.append(("price_to", str(max_price)))
+    if min_price or max_price:
+        params.append(("currency", "EUR"))
+    for key, param in LIST_FILTERS.items():
+        for value in search.get(key) or []:
+            params.append((param, str(value)))
+    if page > 0:
+        params.append(("page", str(page + 1)))
+    return f"{BASE_URL}/catalog?{urlencode(params)}"
+
+
+# True if the search entry has a query or at least one list filter — a search
+# with neither would just return the whole Vinted catalog.
+def has_search_criteria(search: dict) -> bool:
+    return bool((search.get("query") or "").strip()) or any(search.get(k) for k in LIST_FILTERS)
+
+
+# Finds a Vinted catalog link in a text, e.g. one pasted into Telegram.
+CATALOG_URL_RE = re.compile(r'https?://(?:www\.)?vinted\.[a-z.]+/catalog\?\S+', re.IGNORECASE)
+
+# URL parameters that only describe the browser session, not the search itself.
+_IGNORED_URL_PARAMS = {"order", "search_id", "time", "page", "per_page", "currency", "search_by_image_uuid"}
+
+
+# Turns a Vinted catalog link — set up in the browser with all wanted filters —
+# into a search entry (without "name"), e.g.
+#   https://www.vinted.de/catalog?search_text=samba%20lt&catalog[]=1231&brand_ids[]=14&price_to=60
+#   → {"query": "samba lt", "catalog_ids": [1231], "brand_ids": [14], "min_price": 0, "max_price": 60}
+# Returns (search, ignored_params); ignored_params lists URL filters the bot
+# can't apply, so the user can be told about them.
+def search_from_url(url: str) -> tuple[dict, list[str]]:
+    param_to_key = {param: key for key, param in LIST_FILTERS.items()}
+    search: dict = {"query": "", "min_price": 0, "max_price": 0}
+    ignored: list[str] = []
+    for param, value in parse_qsl(urlsplit(url).query):
+        value = value.strip()
+        if param == "search_text":
+            search["query"] = value
+        elif param in ("price_from", "price_to"):
+            try:
+                price = float(value.replace(",", "."))
+            except ValueError:
+                continue
+            search["min_price" if param == "price_from" else "max_price"] = int(price) if price.is_integer() else price
+        elif param in param_to_key:
+            if value.isdigit():
+                search.setdefault(param_to_key[param], []).append(int(value))
+        elif param not in _IGNORED_URL_PARAMS and param.removesuffix("[]") not in ignored:
+            ignored.append(param.removesuffix("[]"))
+    return search, ignored
+
+
+# ---------------------------------------------------------------------------
+# Catalog page parsing
+# ---------------------------------------------------------------------------
+
+# The catalog page is a Next.js app: its data is streamed as JS string chunks
+# in self.__next_f.push([1,"..."]) calls. Joined and unescaped they contain
+# the search result as JSON: ..."items":{"items":[{...}, ...],"pagination":...
+_RSC_CHUNK_RE = re.compile(r'self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)')
+_ITEMS_MARKER = '"items":{"items":'
+
+# Vinted's condition labels as shown in the item box ("M · Sehr gut").
+_CONDITIONS = ["Neu, mit Etikett", "Neu, ohne Etikett", "Sehr gut", "Gut", "Zufriedenstellend"]
+
+
+# Joins and unescapes the Next.js data chunks of a Vinted page into one string.
+def _rsc_payload(html: str) -> str:
+    parts = []
+    for chunk in _RSC_CHUNK_RE.findall(html):
+        try:
+            parts.append(json.loads(f'"{chunk}"'))
+        except ValueError:
+            continue
+    return "".join(parts)
+
+
+# Returns the raw item dicts of a catalog page, or None if the page doesn't
+# contain a search result (layout change, captcha, error page …).
+def extract_catalog_items(html: str) -> Optional[list[dict]]:
+    payload = _rsc_payload(html)
+    idx = payload.find(_ITEMS_MARKER)
+    if idx < 0:
+        return None
+    try:
+        items, _ = json.JSONDecoder().raw_decode(payload, idx + len(_ITEMS_MARKER))
+    except ValueError:
+        return None
+    return items if isinstance(items, list) else None
+
+
+# Next.js marks absent values as "$undefined" — treat them like None.
+def _clean(value):
+    return None if value == "$undefined" else value
+
+
+# Parses a money object like {"amount": "12.50", "currencyCode": "EUR"} into 12.5.
+def _amount(money) -> Optional[float]:
+    money = _clean(money)
+    if not isinstance(money, dict):
+        return None
+    try:
+        return float(money.get("amount"))
+    except (TypeError, ValueError):
+        return None
+
+
+# Splits the item box's second line ("M · Sehr gut", "43 · Neu, mit Etikett",
+# or just "Gut" for items without size) into (size, condition).
+def _split_size_condition(line: str) -> tuple[str, str]:
+    line = (line or "").strip()
+    for condition in _CONDITIONS:
+        if line.endswith(condition):
+            size = re.sub(r'[\s·•|\-�]+$', '', line[: -len(condition)])
+            return size, condition
+    return line, ""
+
+
+# Parses one raw catalog item into a Listing, or None if it lacks an id or title.
+def _parse_item(raw: dict) -> Optional[Listing]:
+    item = raw.get("productItem") or raw
+    listing_id = item.get("id") or raw.get("id")
+    title = (_clean(item.get("title")) or "").strip()
+    if not listing_id or not title:
+        return None
+
+    url = _clean(item.get("url")) or f"/items/{listing_id}"
+    if url.startswith("/"):
+        url = BASE_URL + url
+
+    photos = _clean(item.get("photos")) or []
+    main_photo = next((p for p in photos if p.get("isMain")), photos[0] if photos else {})
+    image_url = main_photo.get("url") or _clean(item.get("thumbnailUrl")) or ""
+
+    box = _clean(item.get("itemBox")) or {}
+    size, condition = _split_size_condition(_clean(box.get("secondLine")) or "")
+    user = _clean(item.get("user")) or {}
+
+    return Listing(
+        listing_id=str(listing_id),
+        title=title,
+        price=_amount(item.get("price")),
+        total_price=_amount(item.get("totalItemPrice")),
+        url=url,
+        image_url=image_url,
+        brand=(_clean(box.get("firstLine")) or "").strip(),
+        size=size,
+        condition=condition,
+        seller_id=str(user.get("id") or ""),
+        is_business=bool(user.get("isBusiness")),
+        is_promoted=bool(item.get("isPromoted")),
+        favourite_count=int(item.get("favouriteCount") or 0),
+    )
+
+
+# Parses all listings of a catalog page. Returns None if the page holds no search result.
+def parse_catalog_html(html: str) -> Optional[list[Listing]]:
+    items = extract_catalog_items(html)
+    if items is None:
+        return None
+    listings = []
+    for raw in items:
+        try:
+            listing = _parse_item(raw)
+        except Exception as e:
+            logger.debug(f"Failed to parse item: {e}")
+            continue
+        if listing:
+            listings.append(listing)
+    return listings
+
+
+# Fetches one page of Vinted search results for a search entry (newest first).
+def fetch_listings(search: dict, page: int = 0) -> list[Listing]:
+    url = build_search_url(search, page)
+    label = search.get("name") or search.get("query") or "?"
+    logger.debug(f"Fetching: {url}")
+
+    try:
+        html = _http_get(url)
+    except requests.RequestException as e:
+        logger.error(f"Request failed for search '{label}': {e}")
+        return []
+
+    listings = parse_catalog_html(html)
+    if listings is None:
+        logger.warning(f"No search result found on Vinted page for '{label}' — page layout may have changed ({url})")
+        return []
+
+    logger.info(f"Found {len(listings)} listings for '{label}' (page {page + 1})")
+    return listings
+
+
+# ---------------------------------------------------------------------------
+# Item page details (shipping price, seller rating)
+# ---------------------------------------------------------------------------
+
+# The item page embeds e.g.
+#   "shipping":{"type":"shipping","finalPrice":{"amount":"4.75",…},"isFree":false,
+#               "areMultipleShippingOptionsAvailable":true,…}
+#   {"badges":[],"business":false,"feedback_count":2,"feedback_reputation":1,…,"name":"louis12087557",…}
+_SHIPPING_MARKER = '"shipping":{"type":"shipping"'
+_SELLER_RE = re.compile(r'"feedback_count":(\d+),"feedback_reputation":([\d.]+)[^{}]*?"name":"([^"]*)"')
+#   {"code":"upload_date","data":{"title":"Hochgeladen","value":"3 Tagen"},…}
+_UPLOAD_RE = re.compile(r'"code":"upload_date","data":\{[^{}]*?"value":"([^"]*)"')
+#   {"code":"color","data":{"title":"Farbe","value":"Blau"},…}
+_COLOR_RE = re.compile(r'"code":"color","data":\{[^{}]*?"value":"([^"]*)"')
+
+# Unit prefixes of Vinted's relative upload time ("5 Min.", "1 h", "3 Tagen",
+# "2 Wochen", "1 Monat", "1 Jahr") → hours per unit.
+_AGE_UNITS = [
+    ("sek", 1 / 3600), ("s", 1 / 3600), ("min", 1 / 60), ("std", 1), ("stunde", 1), ("h", 1),
+    ("tag", 24), ("d", 24), ("woche", 24 * 7), ("w", 24 * 7), ("monat", 24 * 30), ("jahr", 24 * 365),
+]
+
+
+# Converts Vinted's relative upload time ("1 h", "3 Tagen") into hours.
+# Returns None for text it doesn't understand, so unknown formats never
+# filter out a listing.
+def parse_upload_age(text: str) -> Optional[float]:
+    text = (text or "").strip().lower()
+    if text in ("gerade eben", "jetzt", "soeben"):
+        return 0.0
+    m = re.match(r'(?:vor\s+)?(\d+)\s*([a-zäöü]+)', text)
+    if not m:
+        return None
+    count, unit = int(m.group(1)), m.group(2)
+    # Longest prefixes first, so "stunde" wins over "s" and "sek" over "s"
+    for prefix, hours in sorted(_AGE_UNITS, key=lambda u: -len(u[0])):
+        if unit.startswith(prefix):
+            return count * hours
+    return None
+
+
+# Parses the shipping block of an item page payload into (price, has_multiple_options).
+def _parse_shipping(payload: str) -> tuple[Optional[float], bool]:
+    idx = payload.find(_SHIPPING_MARKER)
+    if idx < 0:
+        return None, False
+    try:
+        block, _ = json.JSONDecoder().raw_decode(payload, idx + len('"shipping":'))
+    except ValueError:
+        return None, False
+    if block.get("isFree") is True:
+        return 0.0, False
+    price = _amount(block.get("finalPrice")) or _amount(block.get("originalPrice"))
+    return price, bool(block.get("areMultipleShippingOptionsAvailable"))
+
+
+# Sets seller name, rating (0-5 stars) and review count from Vinted's user API.
+# Fallback for item pages whose seller block couldn't be parsed.
+def _fetch_seller_from_api(listing: Listing) -> None:
+    if not listing.seller_id:
+        return
+    user = json.loads(_http_get(f"{BASE_URL}/api/v2/users/{listing.seller_id}")).get("user") or {}
+    listing.seller_name = user.get("login") or listing.seller_name
+    if user.get("feedback_count") is not None:
+        listing.seller_review_count = int(user["feedback_count"])
+        listing.seller_rating = float(user.get("feedback_reputation") or 0) * 5
+
+
+# Loads the item page of a listing and fills in shipping price and seller
+# info. Called only for listings that are about to be notified, as each call
+# is an extra request. Failures are logged and leave the fields at None.
+def fetch_item_details(listing: Listing) -> None:
+    try:
+        payload = _rsc_payload(_http_get(listing.url))
+        listing.shipping_price, listing.shipping_from = _parse_shipping(payload)
+        upload = _UPLOAD_RE.search(payload)
+        if upload:
+            listing.age_hours = parse_upload_age(upload.group(1))
+            if listing.age_hours is None:
+                logger.warning(f"Unknown upload time format '{upload.group(1)}' for listing {listing.listing_id}")
+        color = _COLOR_RE.search(payload)
+        listing.color = color.group(1) if color else ""
+        m = _SELLER_RE.search(payload)
+        if m:
+            listing.seller_review_count = int(m.group(1))
+            listing.seller_rating = float(m.group(2)) * 5  # reputation is 0-1
+            listing.seller_name = m.group(3)
+        else:
+            _fetch_seller_from_api(listing)
+    except (requests.RequestException, ValueError) as e:
+        logger.warning(f"Could not load details for listing {listing.listing_id}: {e}")
+
+
+# ---------------------------------------------------------------------------
+# Keyword filters
+# ---------------------------------------------------------------------------
+
+# Regex for a keyword. Short keywords (≤5 chars, e.g. 'kids', 'fleck') must
+# stand on their own so 'kids' doesn't hit 'kidskin'; longer keywords match as
+# substrings so 'defekt' still catches 'defekte'.
+def _keyword_pattern(kw: str) -> str:
+    kw = kw.lower()
+    if len(kw) > 5:
+        return re.escape(kw)
+    letters = "a-zäöüß"
+    left = f"(?<![{letters}])" if kw[0].isalpha() else ("(?<![0-9])" if kw[0].isdigit() else "")
+    right = f"(?![{letters}])" if kw[-1].isalpha() else ("(?![0-9])" if kw[-1].isdigit() else "")
+    return left + re.escape(kw) + right
+
+
+# Returns True if a keyword occurs in the (lowercased) text.
+def _keyword_in(kw: str, text: str) -> bool:
+    return re.search(_keyword_pattern(kw), text) is not None
+
+
+# Words that negate a keyword when one of them is among the two words right
+# before it: "kein Fake", "ohne Flecken", "nie getragen".
+_NEGATIONS = {
+    "kein", "keine", "keinen", "keinem", "keiner", "keines", "keinerlei",
+    "nicht", "nichts", "ohne", "nie", "niemals", "no", "not",
+}
+# Conjunctions don't count towards those two words, so the negation carries
+# over a list: "keine Flecken oder Löcher".
+_CONJUNCTIONS = {"oder", "und", "bzw", "bzw.", "sowie", "or", "and"}
+# Text right after a keyword that says the problem is absent: "fleckenfrei",
+# "Löcher: keine", "Flecken nein".
+_NEGATING_SUFFIX_RE = re.compile(
+    r'^\w*(?:[\s-]*frei\b'
+    r'|\s*:\s*(?:nein|keine?|nicht vorhanden)\b'
+    r'|\s+nein\b)'
+)
+# A negation never reaches across a clause boundary.
+_CLAUSE_BREAK_RE = re.compile(r'[,.;:!?()|/\n–]|\s-\s')
+
+
+# Returns True if the keyword occurrence at text[start:end] is negated.
+def _is_negated(text: str, start: int, end: int) -> bool:
+    if _NEGATING_SUFFIX_RE.match(text[end:]):
+        return True
+    if re.search(r'\w*$', text[:start]).group() == "un":  # "unbeschädigt"
+        return True
+    before = re.sub(r'\w*$', '', text[:start])  # drop the start of the word the match sits in
+    clause = _CLAUSE_BREAK_RE.split(before)[-1]
+    if re.search(r'\bfrei von\s*$', clause):  # "frei von Flecken"
+        return True
+    raw = clause.split()
+    words = [w for w in raw if w not in _CONJUNCTIONS]
+    # In a coordinated list the negation reaches one word further
+    reach = 3 if any(w in _CONJUNCTIONS for w in raw[-4:]) else 2
+    return any(w in _NEGATIONS for w in words[-reach:])
+
+
+# Returns True if a keyword occurs in the text at least once without being negated.
+def _keyword_unnegated(kw: str, text: str) -> bool:
+    return any(not _is_negated(text, m.start(), m.end()) for m in re.finditer(_keyword_pattern(kw), text))
+
+
+# Checks whether a listing matches the configured criteria.
+# Returns (is_good, reason_string).
+def is_good_deal(listing: Listing, search_config: dict, global_blocked: Optional[list[str]] = None) -> tuple[bool, str]:
+    min_price = search_config.get("min_price", 0)
+    max_price = search_config.get("max_price", 0)
+    keywords_required: list[str] = search_config.get("keywords_required", [])
+    keywords_blocked: list[str] = search_config.get("keywords_blocked", [])
+
+    text = f"{listing.title} {listing.brand}".lower()
+
+    if listing.price is None:
+        return False, "Kein Preis angegeben"
+
+    if max_price and listing.price > max_price:
+        return False, f"Preis {listing.price:.2f}€ zu hoch (Max: {max_price}€)"
+
+    if min_price and listing.price < min_price:
+        return False, f"Preis {listing.price:.2f}€ zu niedrig (Min: {min_price}€)"
+
+    # Global blocked keywords (fakes, damage …) count unless negated ("kein Fake").
+    for kw in global_blocked or []:
+        if _keyword_unnegated(kw, text):
+            return False, f"Gesperrtes Keyword gefunden: '{kw}'"
+
+    for kw in keywords_blocked:
+        if _keyword_in(kw, text):
+            return False, f"Gesperrtes Keyword gefunden: '{kw}'"
+
+    for kw in keywords_required:
+        if not _keyword_in(kw, text):
+            return False, f"Pflicht-Keyword fehlt: '{kw}'"
+
+    return True, "Passt allen Kriterien"
+
+
+# Checks the details loaded from the item page (fetch_item_details):
+#   - the listing must not be older than max_age_hours (Vinted's newest-first
+#     list also brings back old listings, e.g. after a price cut), and
+#   - the total price — item + buyer protection + shipping — must not exceed
+#     the search's max_price, and
+#   - none of the item's colors may be in the search's colors_blocked.
+# Returns (is_good, reason_string).
+def check_item_details(listing: Listing, search_config: dict, max_age_hours: float) -> tuple[bool, str]:
+    if max_age_hours and listing.age_hours is not None and listing.age_hours > max_age_hours:
+        return False, f"Zu alt: vor {listing.age_hours:g} h hochgeladen (Max: {max_age_hours:g} h)"
+
+    colors = {c.strip().lower() for c in listing.color.split(",") if c.strip()}
+    for blocked in search_config.get("colors_blocked", []):
+        if blocked.lower() in colors:
+            return False, f"Gesperrte Farbe: {listing.color}"
+
+    max_price = search_config.get("max_price", 0)
+    base = listing.total_price if listing.total_price is not None else listing.price
+    if max_price and base is not None:
+        total = base + (listing.shipping_price or 0)
+        if total > max_price:
+            return False, f"Gesamtpreis {total:.2f}€ inkl. Käuferschutz & Versand zu hoch (Max: {max_price}€)"
+
+    return True, "Passt allen Kriterien"

@@ -1,0 +1,109 @@
+{
+  "searches": [
+    {
+      "name": "Diesel Jeans",
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        161
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210,
+        3,
+        4,
+        5,
+        6
+      ],
+      "status_ids": [
+        1,
+        2,
+        3
+      ],
+      "min_price": 0,
+      "max_price": 10,
+      "enabled": true,
+      "colors_blocked": [
+        "Schwarz"
+      ],
+      "keywords_blocked": [
+        "schwarz",
+        "black",
+        "noir",
+        "nero",
+        "negro",
+        "zwart"
+      ]
+    },
+    {
+      "name": "True Religion Jeans",
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        9075
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210,
+        3,
+        4,
+        5,
+        6
+      ],
+      "status_ids": [
+        1,
+        2,
+        3
+      ],
+      "min_price": 0,
+      "max_price": 25,
+      "enabled": true,
+      "colors_blocked": [
+        "Schwarz"
+      ],
+      "keywords_blocked": [
+        "schwarz",
+        "black",
+        "noir",
+        "nero",
+        "negro",
+        "zwart"
+      ]
+    }
+  ],
+  "settings": {
+    "port": 5001,
+    "max_workers": 3,
+    "check_interval_minutes": 1,
+    "max_listing_age_hours": 5,
+    "seen_listings_file": "data/seen_listings.json",
+    "log_file": "logs/bot.log",
+    "ai_score_skip_threshold": 2,
+    "keywords_blocked": [
+      "fake",
+      "replika",
+      "replica",
+      "1:1",
+      "kopie",
+      "nachgemacht",
+      "inspired",
+      "dupe",
+      "loch",
+      "löcher",
+      "fleck",
+      "flecken",
+      "kaputt",
+      "defekt",
+      "gerissen"
+    ]
+  },
+  "telegram": {}
+}

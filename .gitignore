@@ -1,0 +1,9 @@
+data/seen_listings.json
+data/paused_chats.json
+data/*.tmp
+logs/
+*.log
+__pycache__/
+*.pyc
+.env
+credentials.json

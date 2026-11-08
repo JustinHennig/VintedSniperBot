@@ -1,0 +1,225 @@
+# Telegram notification helpers: formats listing data and delivers messages
+# via the Telegram Bot API.
+import json
+import logging
+import threading
+from pathlib import Path
+
+import requests
+from bot.scraper import Listing
+
+logger = logging.getLogger(__name__)
+
+TG_API_URL = "https://api.telegram.org/bot"
+
+# Chat ids that paused their listing notifications via the Telegram "stop"
+# command. Pausing is per recipient: the search keeps running for everyone else.
+PAUSED_FILE = Path(__file__).parent.parent / "data" / "paused_chats.json"
+_paused_lock = threading.Lock()
+
+
+# Normalizes tg_config["chat_id"] (single id or list) into a list of strings.
+def _chat_ids(tg_config: dict) -> list[str]:
+    raw = tg_config.get("chat_id", [])
+    ids = raw if isinstance(raw, list) else [raw]
+    return [str(c) for c in ids if c]
+
+
+def _load_paused() -> set[str]:
+    try:
+        with PAUSED_FILE.open(encoding="utf-8") as f:
+            return {str(c) for c in json.load(f)}
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError) as exc:
+        logger.warning(f"Could not read {PAUSED_FILE}: {exc} — treating all chats as active")
+        return set()
+
+
+# Pauses or resumes listing notifications for one chat. Returns False if the
+# chat already was in that state.
+def set_chat_paused(chat_id: str, paused: bool) -> bool:
+    chat_id = str(chat_id)
+    with _paused_lock:
+        current = _load_paused()
+        if (chat_id in current) == paused:
+            return False
+        current = current | {chat_id} if paused else current - {chat_id}
+        PAUSED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PAUSED_FILE.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            json.dump(sorted(current), f, indent=2)
+        tmp.replace(PAUSED_FILE)
+        return True
+
+
+def is_chat_paused(chat_id: str) -> bool:
+    with _paused_lock:
+        return str(chat_id) in _load_paused()
+
+
+# Chat ids from tg_config that currently want listing notifications.
+def active_chat_ids(tg_config: dict) -> list[str]:
+    with _paused_lock:
+        paused = _load_paused()
+    return [c for c in _chat_ids(tg_config) if c not in paused]
+
+
+# Sends a Telegram text message via the Bot API.
+# chat_id can be a single id or a list of ids.
+def send_telegram_message(tg_config: dict, body: str, reply_markup: dict | None = None) -> bool:
+    token = tg_config["bot_token"]
+
+    payload_base = {"text": body}
+    if reply_markup is not None:
+        payload_base["reply_markup"] = reply_markup
+
+    success = True
+    for chat_id in _chat_ids(tg_config):
+        try:
+            response = requests.post(
+                f"{TG_API_URL}{token}/sendMessage",
+                json={"chat_id": chat_id, **payload_base},
+                timeout=10,
+            )
+            if response.status_code != 200:
+                logger.error(f"Telegram notification failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
+                success = False
+        except requests.RequestException as e:
+            logger.error(f"Telegram notification request failed for {chat_id}: {e}")
+            success = False
+    return success
+
+
+# Sends a Telegram photo message with caption via the Bot API.
+# chat_id can be a single id or a list of ids.
+def send_telegram_photo(tg_config: dict, image_url: str, caption: str, reply_markup: dict | None = None) -> bool:
+    token = tg_config["bot_token"]
+
+    payload_base = {"photo": image_url, "caption": caption[:1024]}
+    if reply_markup is not None:
+        payload_base["reply_markup"] = reply_markup
+
+    success = True
+    for chat_id in _chat_ids(tg_config):
+        try:
+            response = requests.post(
+                f"{TG_API_URL}{token}/sendPhoto",
+                json={"chat_id": chat_id, **payload_base},
+                timeout=10,
+            )
+            if response.status_code != 200:
+                logger.warning(f"Telegram photo send failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
+                success = False
+        except requests.RequestException as e:
+            logger.warning(f"Telegram photo request failed for {chat_id}: {e}")
+            success = False
+    return success
+
+
+# Formats a euro amount the German way: 12.5 → "12,50 €".
+def _eur(value: float) -> str:
+    return f"{value:.2f} €".replace(".", ",")
+
+
+# Renders a 0-5 rating as stars, e.g. 4.3 → "★★★★☆ 4,3".
+def _stars(rating: float) -> str:
+    full = max(0, min(5, round(rating)))
+    return "★" * full + "☆" * (5 - full) + f" {rating:.1f}".replace(".", ",")
+
+
+# Returns formatted Telegram message body for a listing, e.g.
+#   Diesel Jeans Herren: Jean Diesel - taille L
+#   💶 15,00 € (mit Käuferschutz 16,45 €)
+#   🚚 Versand ab 4,75 € · Gesamt ab 21,20 €
+#   🏷️ Diesel · Größe L · Sehr gut
+#   👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)
+def format_listing_message(listing: Listing, search_name: str) -> str:
+    lines = [f"{search_name}: {listing.title}"]
+
+    if listing.price is not None:
+        price_line = f"💶 {_eur(listing.price)}"
+        if listing.total_price is not None:
+            price_line += f" (mit Käuferschutz {_eur(listing.total_price)})"
+        lines.append(price_line)
+    else:
+        lines.append("💶 Preis unbekannt")
+
+    if listing.shipping_price is not None:
+        if listing.shipping_price == 0:
+            shipping_line = "🚚 Versand kostenlos"
+        else:
+            ab = "ab " if listing.shipping_from else ""
+            shipping_line = f"🚚 Versand {ab}{_eur(listing.shipping_price)}"
+        base = listing.total_price if listing.total_price is not None else listing.price
+        if base is not None and listing.shipping_price:
+            shipping_line += f" · Gesamt {ab}{_eur(base + listing.shipping_price)}"
+        lines.append(shipping_line)
+    else:
+        lines.append("🚚 Versandkosten unbekannt")
+
+    details = [listing.brand, f"Größe {listing.size}" if listing.size else "", listing.condition]
+    details = [d for d in details if d]
+    if details:
+        lines.append(f"🏷️ {' · '.join(details)}")
+
+    # Seller line, e.g. "👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)"
+    seller = [listing.seller_name] if listing.seller_name else []
+    if listing.seller_review_count:
+        word = "Bewertung" if listing.seller_review_count == 1 else "Bewertungen"
+        seller.append(f"{_stars(listing.seller_rating or 0)} ({listing.seller_review_count} {word})")
+    elif listing.seller_review_count == 0:
+        seller.append("noch keine Bewertungen")
+    if listing.is_business:
+        seller.append("🏢 Gewerblich")
+    if seller:
+        lines.append(f"👤 {' · '.join(seller)}")
+
+    # AI warning (possible fake, damage mentioned in title …)
+    if listing.ai_warning:
+        lines.append(f"⚠️ {listing.ai_warning}")
+
+    lines.append(listing.url)
+
+    return "\n".join(lines)
+
+
+# Sends a Telegram notification for a new listing, with photo if available,
+# to every recipient that hasn't paused notifications.
+def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> bool:
+    recipients = active_chat_ids(tg_config)
+    if not recipients:
+        logger.info(f"Listing {listing.listing_id} not sent — all recipients paused")
+        return False
+    tg_config = {**tg_config, "chat_id": recipients}
+    body = format_listing_message(listing, search_name)
+
+    if listing.image_url:
+        success = send_telegram_photo(tg_config, listing.image_url, body)
+        if success:
+            logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")
+            return True
+        # Fall back to text if photo send fails
+        logger.warning(f"Photo send failed for {listing.listing_id}, falling back to text")
+
+    success = send_telegram_message(tg_config, body)
+    if success:
+        logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
+    return success
+
+
+# Sends a startup confirmation Telegram message.
+def send_startup_message(tg_config: dict, search_names: list[str]) -> None:
+    names_str = ", ".join(search_names)
+    send_telegram_message(tg_config, f"✅ Vinted Bot gestartet\nAktive Suchen: {names_str}")
+
+
+# Checks that all required Telegram config fields are present.
+def validate_telegram_config(tg_config: dict) -> bool:
+    required = ["bot_token", "chat_id"]
+    for field in required:
+        if not tg_config.get(field):
+            logger.error(f"Telegram config fehlt: '{field}' in config.json unter 'telegram' eintragen.")
+            return False
+    logger.info("Telegram config OK.")
+    return True
