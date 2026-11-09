@@ -58,10 +58,11 @@ def _get_session(reset: bool = False) -> requests.Session:
 
 # GET request with exponential backoff retry. Returns the decoded response body.
 # Retries on network errors and retryable HTTP status codes; on 401/403 the
-# session is recreated before the next attempt.
+# session is recreated before the next attempt. fresh_session=True recreates
+# it before the first attempt already.
 # Raises requests.RequestException after all attempts are exhausted.
-def _http_get(url: str, retries: int = 3, base_delay: float = 2.0) -> str:
-    reset = False
+def _http_get(url: str, retries: int = 3, base_delay: float = 2.0, fresh_session: bool = False) -> str:
+    reset = fresh_session
     for attempt in range(retries):
         session = _get_session(reset=reset)
         reset = False
@@ -332,15 +333,26 @@ def fetch_listings(search: dict, page: int = 0) -> Optional[list[Listing]]:
     label = search.get("name") or search.get("query") or "?"
     logger.debug(f"Fetching: {url}")
 
-    try:
-        html = _http_get(url)
-    except requests.RequestException as e:
-        logger.error(f"Request failed for search '{label}': {e}")
-        return None
+    listings = None
+    for attempt in range(2):
+        try:
+            # A session can go stale without any 401/403: Vinted then answers
+            # with HTTP 200 but serves a page without search result. So the
+            # second attempt starts over with fresh session cookies.
+            html = _http_get(url, fresh_session=attempt > 0)
+        except requests.RequestException as e:
+            logger.error(f"Request failed for search '{label}': {e}")
+            return None
+        listings = parse_catalog_html(html)
+        if listings is not None:
+            break
+        title = re.search(r'<title>(.*?)</title>', html, re.S)
+        page_info = f"{len(html)} bytes, title {title.group(1).strip()[:60]!r}" if title else f"{len(html)} bytes"
+        if attempt == 0:
+            logger.warning(f"No search result on Vinted page for '{label}' ({page_info}) — retrying with fresh session")
 
-    listings = parse_catalog_html(html)
     if listings is None:
-        logger.warning(f"No search result found on Vinted page for '{label}' — page layout may have changed ({url})")
+        logger.warning(f"No search result found on Vinted page for '{label}' ({page_info}) — blocked or page layout changed ({url})")
         return None
 
     logger.info(f"Found {len(listings)} listings for '{label}' (page {page + 1})")
