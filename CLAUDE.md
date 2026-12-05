@@ -10,6 +10,16 @@ Ein Raspberry Pi zieht alle 5 Minuten `origin/main` (`deploy/update.sh`, `git re
 - Nur getesteten Code nach `main` bringen; ein Syntaxfehler legt den Bot auf dem Pi lahm.
 - Neue Pakete in `requirements.txt` eintragen — der Updater installiert sie nur, wenn sich diese Datei ändert.
 
+## Verbesserungsvorschläge aus Telegram (GitHub-Issues)
+
+Wer den Bot benutzt, schreibt Ideen und Kritik direkt in den Telegram-Chat. Der Bot legt daraus GitHub-Issues mit dem Label `feedback` und dem Titel `Feedback: …` an (`bot/feedback.py`). Ist der Vorschlag eine Antwort auf eine Angebots-Meldung, steht die Meldung samt Anzeigen-Link im Issue — das ist oft das Beispiel, an dem man sieht, was falsch läuft (z. B. ein Treffer, der hätte gefiltert werden sollen).
+
+Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
+
+1. Offene Vorschläge lesen: `gh issue list --label feedback --state open`, dann `gh issue view <nr>`. (Ohne `gh`: `https://api.github.com/repos/JustinHennig/VintedSniperBot/issues?labels=feedback`, Repo ist privat → Token nötig.) Falls das Label fehlt, nach Titeln suchen, die mit `Feedback:` beginnen.
+2. Vorschlag einordnen und mit dem Nutzer abstimmen, bevor du größere Änderungen machst — Vorschläge sind oft kurz und mehrdeutig.
+3. Nach dem Umsetzen und Mergen nach `main` das Issue mit kurzem Kommentar schließen: `gh issue close <nr> --comment "Umgesetzt in <commit>: …"`. Nicht umsetzbare Vorschläge mit Begründung schließen.
+
 ## Struktur
 
 | Datei | Aufgabe |
@@ -18,13 +28,14 @@ Ein Raspberry Pi zieht alle 5 Minuten `origin/main` (`deploy/update.sh`, `git re
 | `bot/main.py` | Config laden/mergen, `seen_listings` verwalten, `check_search` / `run_all_searches` (ThreadPool) |
 | `bot/scraper.py` | Vinted abrufen und parsen, Suche aus Vinted-Link bauen (`search_from_url`), Filter (`is_good_deal`, `check_item_details`) |
 | `bot/notifier.py` | Telegram Bot API: Nachrichten/Fotos senden, pausierte Chats |
+| `bot/feedback.py` | Vorschläge in `data/feedback.json` speichern und als GitHub-Issue anlegen (mit Nachholen bei Fehlern) |
 | `frontend/` | Statisches Dashboard (Vanilla JS, kein Build-Schritt) |
 | `deploy/` | systemd-Units und Auto-Updater für den Pi (Pfade/User sind fest auf den Pi eingestellt) |
 
 ## Konfiguration und Secrets
 
 - `config.json` ist **gitignored**, wird beim ersten Start aus `config.example.json` erzeugt und vom Bot selbst geändert (Dashboard, Telegram-Befehle). Neue Einstellungen deshalb immer mit Default per `.get(...)` lesen und in `config.example.json` + README dokumentieren.
-- Secrets (`bot_token`, `chat_id`) gehören **nur** in `credentials.json` (gitignored). `load_config()` merged sie in die Config; beim Zurückschreiben entfernt `config_without_credentials()` sie wieder. Wer neuen Code schreibt, der die Config speichert, muss diesen Weg benutzen (`_update_config` in `server.py`), sonst landen Tokens in `config.json`.
+- Secrets (`bot_token`, `chat_id`, GitHub-Token unter `github`) gehören **nur** in `credentials.json` (gitignored). Den `github`-Block liest `bot/feedback.py` direkt aus der Datei, er wird nie in die Config gemerged. `load_config()` merged sie in die Config; beim Zurückschreiben entfernt `config_without_credentials()` sie wieder. Wer neuen Code schreibt, der die Config speichert, muss diesen Weg benutzen (`_update_config` in `server.py`), sonst landen Tokens in `config.json`.
 - Niemals echte Tokens, Chat-IDs oder API-Keys committen.
 
 ## Nebenläufigkeit

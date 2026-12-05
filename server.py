@@ -27,6 +27,7 @@ from bot.main import (
     save_seen_listings,
     setup_logging,
 )
+from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
 
@@ -121,6 +122,18 @@ def index():
 @app.route("/log")
 def log_page():
     return render_template("log.html")
+
+
+# Serves the page listing the suggestions sent via Telegram.
+@app.route("/feedback")
+def feedback_page():
+    return render_template("feedback.html")
+
+
+# Returns all saved suggestions, newest first.
+@app.route("/api/feedback")
+def api_feedback():
+    return jsonify({"entries": all_feedback()})
 
 
 # Returns current bot state: running flag, check interval, and seconds until the next run.
@@ -397,8 +410,50 @@ _COMMANDS_HELP = (
     "• deaktivieren <name> — Suche ausschalten\n"
     "• löschen <name> — Suche endgültig entfernen\n"
     "• preis <name> <min> <max> — Preisspanne setzen\n"
-    "• Vinted-Link schicken — neue Suche anlegen (optional mit Namen davor, z.B. 'Samba LT https://www.vinted.de/catalog?…')"
+    "• Vinted-Link schicken — neue Suche anlegen (optional mit Namen davor, z.B. 'Samba LT https://www.vinted.de/catalog?…')\n"
+    "• hilfe — diese Liste\n"
+    "\n"
+    "Jeder andere Text wird als Verbesserungsvorschlag gespeichert. "
+    "Antworte auf eine Angebots-Meldung, damit die Anzeige mitgespeichert wird."
 )
+
+_HELP_WORDS = {"hilfe", "help", "befehle", "?", "/start", "/help"}
+_ITEM_URL_RE = re.compile(r"https?://(?:www\.)?vinted\.[a-z.]+/items/\S+")
+
+
+# Returns what a reply refers to: the bot message's text and, for a listing
+# notification, its title line and item link. None for an empty message.
+def _replied_listing(reply: dict) -> Optional[dict]:
+    body = (reply.get("text") or reply.get("caption") or "").strip()
+    if not body:
+        return None
+    url = _ITEM_URL_RE.search(body)
+    return {
+        "title": body.splitlines()[0],
+        "url": url.group(0) if url else "",
+        "message": body,
+    }
+
+
+# Saves a suggestion, uploads it as a GitHub issue and confirms it in the chat.
+# Runs in its own thread: the GitHub request shouldn't hold up the poll loop.
+def _save_feedback(reply_config: dict, chat_id: str, sender: str, text: str, reply: Optional[dict]) -> None:
+    log = logging.getLogger("server")
+    try:
+        listing = _replied_listing(reply) if reply else None
+        add_feedback(chat_id, sender, text, listing)
+        log.info(f"Feedback saved{' (reply to a bot message)' if listing else ''}: {text[:80]}")
+    except Exception:
+        log.exception("Failed to save feedback")
+        send_telegram_message(reply_config, "⚠️ Vorschlag konnte nicht gespeichert werden.")
+        return
+
+    missing = upload_pending()
+    about = f" zu „{listing['title'][:60]}“" if listing and listing.get("url") else ""
+    if missing:
+        send_telegram_message(reply_config, f"📝 Vorschlag{about} gespeichert — GitHub gerade nicht erreichbar, wird später hochgeladen.")
+    else:
+        send_telegram_message(reply_config, f"📝 Notiert — Vorschlag{about} gespeichert.")
 
 
 def _allowed_chat_ids(tg_config: dict) -> set[str]:
@@ -560,9 +615,18 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
         return
 
     reply_config = {"bot_token": token, "chat_id": [chat_id]}
+    raw_text = (message.get("text") or "").strip()
+    sender = message.get("from", {}).get("first_name") or chat_id
+
+    # A reply to a bot message is always a suggestion, even if it reads like a command
+    reply = message.get("reply_to_message")
+    if reply:
+        threading.Thread(
+            target=_save_feedback, args=(reply_config, chat_id, sender, raw_text, reply), daemon=True
+        ).start()
+        return
 
     # A pasted Vinted catalog link adds it as a new search
-    raw_text = (message.get("text") or "").strip()
     link = CATALOG_URL_RE.search(raw_text)
     if link:
         send_telegram_message(reply_config, _add_search_from_link(link.group(0), raw_text))
@@ -635,8 +699,12 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
                 return f"💰 '{s['name']}': {min_price}–{max_price} EUR"
 
             send_telegram_message(reply_config, _update_config_reply(change))
-    else:
+    elif text in _HELP_WORDS:
         send_telegram_message(reply_config, _COMMANDS_HELP)
+    else:
+        threading.Thread(
+            target=_save_feedback, args=(reply_config, chat_id, sender, raw_text, None), daemon=True
+        ).start()
 
 
 if __name__ == "__main__":
@@ -654,6 +722,8 @@ if __name__ == "__main__":
     logger.info(f"Starting web server — open http://localhost:{port}")
 
     threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
+    # Suggestions whose GitHub issue couldn't be created before the restart
+    threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()
 
     # Start searching right away so a reboot, power cut or service restart doesn't
     # leave the bot silently stopped until someone sends "start".

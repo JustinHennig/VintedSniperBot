@@ -504,3 +504,83 @@ input:checked + .toggle-slider::before {
   transition: opacity 0.3s;
 }
 
+
+/* -- Feedback page --------------------------------------- */
+
+.feedback-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.feedback-stat {
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.feedback-stat span {
+  display: block;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.feedback-stat.up span { color: var(--green); }
+
+.feedback-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.feedback-item {
+  background: var(--card-inner);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  font-size: 0.8rem;
+}
+
+.feedback-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.feedback-head .muted { color: var(--text-dim); }
+.feedback-issue { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.feedback-issue:hover { color: var(--accent-hover); }
+
+.feedback-text {
+  margin: 6px 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-listing { margin-top: 4px; overflow-wrap: anywhere; }
+.feedback-listing a { color: var(--text); font-weight: 500; text-decoration: none; }
+.feedback-listing a:hover { color: var(--accent); }
+
+.feedback-details { margin-top: 4px; color: var(--text-muted); }
+.feedback-details summary { cursor: pointer; }
+.feedback-details pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.feedback-empty {
+  padding: 20px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}

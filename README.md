@@ -32,6 +32,16 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 - **Telegram Bot**: Bei [@BotFather](https://t.me/BotFather) in Telegram `/newbot` schicken, Namen vergeben — du bekommst den `bot_token`.
 - **chat_id**: Schick deinem neuen Bot irgendeine Nachricht, dann `https://api.telegram.org/bot<TOKEN>/getUpdates` im Browser öffnen — die `chat.id` steht in der Antwort. Alternativ Nachricht an [@userinfobot](https://t.me/userinfobot) schicken, um die eigene ID zu erfahren.
 - `chat_id` kann eine einzelne ID/String oder eine Liste von IDs sein — für mehrere Empfänger.
+- **github** (optional, für Verbesserungsvorschläge als GitHub-Issues — siehe [Hinweise](#hinweise)):
+
+  ```json
+  "github": {
+    "token": "github_pat_…",
+    "repo": "JustinHennig/VintedSniperBot"
+  }
+  ```
+
+  Token anlegen unter GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*: Repository access nur dieses Repo, Permissions → **Issues: Read and write**. Ohne `github`-Block werden Vorschläge nur lokal gespeichert.
 
 ### 3. config.json anpassen
 
@@ -151,10 +161,12 @@ VintedResellingBot/
 ├── bot/
 │   ├── main.py             — Orchestrierung, Config-Laden, Seen-Listings
 │   ├── scraper.py          — Vinted-Scraper & Angebotsfilter
-│   └── notifier.py         — Telegram Bot API Benachrichtigungen
+│   ├── notifier.py         — Telegram Bot API Benachrichtigungen
+│   └── feedback.py         — Verbesserungsvorschläge speichern & als GitHub-Issue anlegen
 ├── frontend/
 │   ├── index.html          — Dashboard (Start/Stop, Suchen, Status)
 │   ├── log.html / log.js   — Log-Viewer
+│   ├── feedback.html / .js — Liste der Verbesserungsvorschläge
 │   ├── main.js             — Dashboard-Logik
 │   └── style.css           — Styles
 ├── data/                   — Automatisch erstellt; gesehene IDs
@@ -171,4 +183,5 @@ VintedResellingBot/
 - Ändert Vinted das Seitenlayout, meldet das Log „No search result found on Vinted page“ — dann muss `bot/scraper.py` angepasst werden. Kann 15 Minuten lang keine einzige Suche geladen werden (Layout-Änderung, Sperre, Captcha), schickt der Bot eine Warnung per Telegram und meldet sich wieder, sobald Vinted erreichbar ist.
 - `löschen <name>` per Telegram entfernt eine Suche endgültig; die Antwort enthält einen Link, mit dem sie sich wiederherstellen lässt (Pflicht-Keywords ausgenommen).
 - Stop/Start/Status per Telegram-Nachricht funktioniert nur von Chat-IDs, die in `chat_id` eingetragen sind — Nachrichten von anderen Chats werden ignoriert.
+- **Verbesserungsvorschläge**: Jeder Text an den Bot, der kein Befehl ist, wird als Vorschlag gespeichert — ebenso jede Antwort auf eine Bot-Nachricht (bei einer Angebots-Meldung inkl. Anzeige). Gespeichert wird in `data/feedback.json` (Dashboard-Seite `/feedback`) und, wenn `github` in `credentials.json` eingetragen ist, als GitHub-Issue mit Label `feedback`. Dort liest Claude Code sie aus und schließt sie nach dem Umsetzen. Ist GitHub nicht erreichbar, wird das Issue beim nächsten Vorschlag bzw. Neustart nachgeholt. `hilfe` zeigt alle Befehle.
 - `stop` / `start` per Telegram pausiert bzw. setzt nur die Benachrichtigungen des eigenen Chats fort; die Suche läuft für die anderen Empfänger weiter (gespeichert in `data/paused_chats.json`). Die Suche komplett anhalten geht über das Dashboard.
