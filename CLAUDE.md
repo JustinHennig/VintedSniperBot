@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+Vinted-Monitor: sucht regelmäßig neue Inserate auf vinted.de und meldet passende Treffer per Telegram. Einrichtung, Konfigurationsfelder und Funktionsweise stehen ausführlich in der [README.md](README.md) — hier nur das, was man beim Arbeiten am Code wissen muss.
+
+## ⚠️ Push auf `main` geht live
+
+Ein Raspberry Pi zieht alle 5 Minuten `origin/main` (`deploy/update.sh`, `git reset --hard`) und startet den Bot neu. **Jeder Push auf `main` läuft spätestens 5 Minuten später produktiv.**
+
+- Änderungen auf einem eigenen Branch entwickeln und per Pull Request mergen.
+- Nur getesteten Code nach `main` bringen; ein Syntaxfehler legt den Bot auf dem Pi lahm.
+- Neue Pakete in `requirements.txt` eintragen — der Updater installiert sie nur, wenn sich diese Datei ändert.
+
+## Struktur
+
+| Datei | Aufgabe |
+| --- | --- |
+| `server.py` | Einstiegspunkt. Flask-Dashboard (`/api/...`), Bot-Schleife im Thread, Telegram-Long-Polling und alle Telegram-Befehle (`_handle_update`) |
+| `bot/main.py` | Config laden/mergen, `seen_listings` verwalten, `check_search` / `run_all_searches` (ThreadPool) |
+| `bot/scraper.py` | Vinted abrufen und parsen, Suche aus Vinted-Link bauen (`search_from_url`), Filter (`is_good_deal`, `check_item_details`) |
+| `bot/notifier.py` | Telegram Bot API: Nachrichten/Fotos senden, pausierte Chats |
+| `frontend/` | Statisches Dashboard (Vanilla JS, kein Build-Schritt) |
+| `deploy/` | systemd-Units und Auto-Updater für den Pi (Pfade/User sind fest auf den Pi eingestellt) |
+
+## Konfiguration und Secrets
+
+- `config.json` ist **gitignored**, wird beim ersten Start aus `config.example.json` erzeugt und vom Bot selbst geändert (Dashboard, Telegram-Befehle). Neue Einstellungen deshalb immer mit Default per `.get(...)` lesen und in `config.example.json` + README dokumentieren.
+- Secrets (`bot_token`, `chat_id`) gehören **nur** in `credentials.json` (gitignored). `load_config()` merged sie in die Config; beim Zurückschreiben entfernt `config_without_credentials()` sie wieder. Wer neuen Code schreibt, der die Config speichert, muss diesen Weg benutzen (`_update_config` in `server.py`), sonst landen Tokens in `config.json`.
+- Niemals echte Tokens, Chat-IDs oder API-Keys committen.
+
+## Nebenläufigkeit
+
+Mehrere Threads greifen auf denselben Zustand zu:
+
+- `server.py`: `_lock` schützt `_config` und `_state`; `_save_config` nur unter `_lock` aufrufen (schreibt atomar). `_cycle_lock` verhindert, dass „Seen leeren“ mitten in einen Suchdurchlauf fällt.
+- `bot/main.py`: `_seen_lock` schützt das `seen`-Set und `_attempt_failures`; Suchen laufen parallel im ThreadPool.
+
+## Was leicht kaputtgeht
+
+- **Vinted-Parsing** (`bot/scraper.py`): Die Inseratsdaten werden aus dem in die Katalogseite eingebetteten Next.js/RSC-Payload gelesen, nicht über eine offizielle API. Ändert Vinted das Layout, liefert `extract_catalog_items` nichts mehr („No search result found on Vinted page“ im Log).
+- **Erster Durchlauf einer Suche** meldet absichtlich nichts, sondern markiert alles als gesehen (Vinted liefert kein Einstelldatum in der Liste). Nicht „reparieren“.
+- **Telegram-Token doppelt benutzt**: Laufen zwei Instanzen (z. B. lokal und auf dem Pi) mit demselben `bot_token`, streiten sie sich um `getUpdates` (HTTP 409). Lokal zum Testen einen eigenen Test-Bot von @BotFather verwenden.
+- **Zeilenenden**: `*.sh`, `*.service`, `*.timer` müssen LF bleiben (`.gitattributes`), sonst laufen sie auf dem Pi nicht.
+
+## Lokal starten und testen
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements.txt
+python server.py                # Dashboard: http://localhost:5001
+```
+
+Vorher `credentials.json` mit einem eigenen Test-Bot anlegen (siehe README). Es gibt keine automatisierten Tests — Änderungen durch einen echten Lauf prüfen und `logs/bot.log` ansehen. Für Parser-Änderungen hilft es, eine Katalogseite einmal als HTML zu speichern und `parse_catalog_html` direkt darauf aufzurufen.
+
+## Konventionen
+
+- Code-Kommentare und Log-Meldungen auf Englisch; alles, was Nutzer sehen (Telegram-Antworten, Dashboard), auf Deutsch.
+- Commit-Messages auf Deutsch, kurz und beschreibend.
+- Abhängigkeiten minimal halten (aktuell nur `requests`, `schedule`, `flask`) — der Bot läuft auf einem Raspberry Pi.
