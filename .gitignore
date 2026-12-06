@@ -1,5 +1,7 @@
 data/seen_listings.json
 data/paused_chats.json
+data/feedback.json
+data/feedback.corrupt-*.json
 data/*.tmp
 data/deployed_commit
 logs/
