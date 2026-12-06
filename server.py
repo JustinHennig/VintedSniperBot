@@ -410,6 +410,11 @@ _COMMANDS_HELP = (
     "• deaktivieren <name> — Suche ausschalten\n"
     "• löschen <name> — Suche endgültig entfernen\n"
     "• preis <name> <min> <max> — Preisspanne setzen\n"
+    "• sperren <name>: wort1, wort2 — Inserate mit diesen Wörtern im Titel nicht melden\n"
+    "• entsperren <name>: wort — Sperrwort wieder entfernen\n"
+    "• bevorzugen <name>: wort1, wort2 — Treffer mit diesen Wörtern mit ⭐ markieren\n"
+    "• nicht bevorzugen <name>: wort — ⭐-Wort wieder entfernen\n"
+    "• wörter <name> — Sperr- und ⭐-Wörter einer Suche anzeigen\n"
     "• Vinted-Link schicken — neue Suche anlegen (optional mit Namen davor, z.B. 'Samba LT https://www.vinted.de/catalog?…')\n"
     "• hilfe — diese Liste\n"
     "\n"
@@ -487,6 +492,47 @@ def _update_config_reply(change: Callable[[dict], str]) -> str:
         return exc.message
     except Exception as exc:
         return f"Fehler beim Speichern: {exc}"
+
+
+# Keyword commands: "sperren <name>: a, b", "entsperren <name>: a",
+# "bevorzugen <name>: a, b", "nicht bevorzugen <name>: a".
+_KEYWORD_CMD_RE = re.compile(r"(sperren|entsperren|bevorzugen|nicht bevorzugen)\s+(.+?)\s*:\s*(.+)", re.DOTALL)
+_KEYWORD_CMDS = {
+    "sperren": ("keywords_blocked", True),
+    "entsperren": ("keywords_blocked", False),
+    "bevorzugen": ("keywords_preferred", True),
+    "nicht bevorzugen": ("keywords_preferred", False),
+}
+
+
+# Shows a search's blocked and preferred keywords.
+def _format_keywords(s: dict) -> str:
+    blocked = ", ".join(s.get("keywords_blocked") or []) or "—"
+    preferred = ", ".join(s.get("keywords_preferred") or []) or "—"
+    return f"'{s['name']}'\n🚫 Gesperrt: {blocked}\n⭐ Bevorzugt: {preferred}"
+
+
+# Adds or removes blocked/preferred keywords of a search and returns the reply.
+def _keyword_command(cmd: str, name: str, words_text: str) -> str:
+    key, add = _KEYWORD_CMDS[cmd]
+    words = [w.strip() for w in re.split(r"[,\n;]+", words_text) if w.strip()]
+    if not words:
+        return f"Format: {cmd} <name>: wort1, wort2"
+
+    def change(config):
+        s = _require_search(config, name)
+        current = [w for w in s.get(key) or [] if isinstance(w, str)]
+        if add:
+            current += [w for w in words if w not in current]
+        else:
+            missing = [w for w in words if w not in current]
+            if missing:
+                raise _ConfigAbort(f"Nicht in der Liste: {', '.join(missing)}\n\n{_format_keywords(s)}")
+            current = [w for w in current if w not in words]
+        s[key] = current
+        return _format_keywords(s)
+
+    return _update_config_reply(change)
 
 
 # A price in a Telegram command: "20", "12,5" or "12.50"
@@ -678,8 +724,12 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
                 f"Versehentlich? Zum Wiederherstellen diese Nachricht schicken:\n"
                 f"{s['name']} {build_search_url(s)}"
             )
-            if s.get("keywords_required"):
-                reply += "\n\n(Nicht im Link enthalten, müsste in config.json neu gesetzt werden: keywords_required)"
+            lost = [k for k in ("keywords_required", "keywords_blocked", "keywords_preferred") if s.get(k)]
+            if lost:
+                reply += f"\n\n(Nicht im Link enthalten, müsste neu gesetzt werden: {', '.join(lost)})"
+            for key, cmd in (("keywords_blocked", "sperren"), ("keywords_preferred", "bevorzugen")):
+                if s.get(key):
+                    reply += f"\n{cmd} {s['name']}: {', '.join(s[key])}"
             return reply
 
         send_telegram_message(reply_config, _update_config_reply(change))
@@ -699,6 +749,14 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
                 return f"💰 '{s['name']}': {min_price}–{max_price} EUR"
 
             send_telegram_message(reply_config, _update_config_reply(change))
+    elif (kw_cmd := _KEYWORD_CMD_RE.match(text)):
+        send_telegram_message(reply_config, _keyword_command(*kw_cmd.groups()))
+    elif text.split(maxsplit=1)[0] in ("wörter", "woerter", "keywords") and len(text.split(maxsplit=1)) == 2:
+        name = text.split(maxsplit=1)[1].strip()
+        with _lock:
+            s = _find_search(_config, name)
+            reply = _format_keywords(s) if s else f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen."
+        send_telegram_message(reply_config, reply)
     elif text in _HELP_WORDS:
         send_telegram_message(reply_config, _COMMANDS_HELP)
     else:

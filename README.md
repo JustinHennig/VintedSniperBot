@@ -94,6 +94,8 @@ python server.py
 | `min_price`         | Minimaler Preis in € (0 = kein Limit)                            | `10`                 |
 | `max_price`         | Maximaler **Gesamtpreis** in € inkl. Käuferschutz und Versand (0 = kein Limit) | `40`   |
 | `keywords_required` | Alle Keywords müssen im Titel/der Marke vorkommen                | `["hoodie"]`         |
+| `keywords_blocked`  | Kommt eines dieser Keywords im Titel/der Marke vor, wird das Inserat nicht gemeldet (nur diese Suche) | `["short", "skinny"]` |
+| `keywords_preferred`| Filtert nichts — Treffer mit einem dieser Keywords im Titel/der Marke werden in der Meldung mit ⭐ markiert | `["larkee", "501"]` |
 | `catalog_ids`       | Vinted-Kategorien (z.B. `5` = Herren)                            | `[5]`                |
 | `brand_ids`         | Vinted-Marken-IDs                                                | `[53]`               |
 | `size_ids`          | Vinted-Größen-IDs                                                | `[207, 208]`         |
@@ -181,7 +183,8 @@ VintedResellingBot/
 - „Clear seen listings“ im Dashboard setzt alle Suchen zurück — beim nächsten Durchlauf werden die aktuellen Inserate erneut nur als gesehen markiert.
 - Respektiere die Nutzungsbedingungen von Vinted. Zu kurze Prüfintervalle oder zu viele Suchen können zu temporären Sperren führen (empfohlen: ≥ 2 Minuten).
 - Ändert Vinted das Seitenlayout, meldet das Log „No search result found on Vinted page“ — dann muss `bot/scraper.py` angepasst werden. Kann 15 Minuten lang keine einzige Suche geladen werden (Layout-Änderung, Sperre, Captcha), schickt der Bot eine Warnung per Telegram und meldet sich wieder, sobald Vinted erreichbar ist.
-- `löschen <name>` per Telegram entfernt eine Suche endgültig; die Antwort enthält einen Link, mit dem sie sich wiederherstellen lässt (Pflicht-Keywords ausgenommen).
+- Sperr- und ⭐-Wörter pro Suche per Telegram: `sperren <name>: short, skinny`, `entsperren <name>: skinny`, `bevorzugen <name>: larkee, 501`, `nicht bevorzugen <name>: 501`, `wörter <name>` zeigt beide Listen. Keywords bis 5 Zeichen zählen nur als eigenes Wort (`short` trifft „Shorts“, aber nicht „Shortcut“), längere auch als Wortteil. Geprüft werden nur Titel und Marke, nicht die Beschreibung.
+- `löschen <name>` per Telegram entfernt eine Suche endgültig; die Antwort enthält einen Link, mit dem sie sich wiederherstellen lässt (Pflicht-, Sperr- und ⭐-Wörter ausgenommen; die Befehle zum Neusetzen der Sperr- und ⭐-Wörter stehen in der Antwort).
 - Stop/Start/Status per Telegram-Nachricht funktioniert nur von Chat-IDs, die in `chat_id` eingetragen sind — Nachrichten von anderen Chats werden ignoriert.
 - **Verbesserungsvorschläge**: Jeder Text an den Bot, der kein Befehl ist, wird als Vorschlag gespeichert — ebenso jede Antwort auf eine Bot-Nachricht (bei einer Angebots-Meldung inkl. Anzeige). Gespeichert wird in `data/feedback.json` (Dashboard-Seite `/feedback`) und, wenn `github` in `credentials.json` eingetragen ist, als GitHub-Issue mit Label `feedback`. Dort liest Claude Code sie aus und schließt sie nach dem Umsetzen. Ist GitHub nicht erreichbar, wird das Issue beim nächsten Vorschlag bzw. Neustart nachgeholt. `hilfe` zeigt alle Befehle.
 - `stop` / `start` per Telegram pausiert bzw. setzt nur die Benachrichtigungen des eigenen Chats fort; die Suche läuft für die anderen Empfänger weiter (gespeichert in `data/paused_chats.json`). Die Suche komplett anhalten geht über das Dashboard.

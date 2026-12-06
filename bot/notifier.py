@@ -122,6 +122,9 @@ def _stars(rating: float) -> str:
 #   👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)
 def format_listing_message(listing: Listing, search_name: str) -> str:
     lines = [f"{search_name}: {listing.title}"]
+    if listing.preferred:
+        lines[0] = f"⭐ {lines[0]}"
+        lines.append(f"⭐ Bevorzugt: {', '.join(listing.preferred)}")
 
     if listing.price is not None:
         price_line = f"💶 {_eur(listing.price)}"

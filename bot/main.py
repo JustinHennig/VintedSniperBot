@@ -32,6 +32,7 @@ from bot.scraper import (
     fetch_newest_listing_id,
     has_search_criteria,
     is_good_deal,
+    preferred_keywords,
 )
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -395,7 +396,9 @@ def check_search(
                 continue
             seen.add(listing.listing_id)
 
-        logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})")
+        listing.preferred = preferred_keywords(listing, search_config)
+        logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
+                    + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
         if notify_new_listing(tg_config, listing, name):
             new_count += 1
             with _seen_lock:

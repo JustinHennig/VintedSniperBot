@@ -5,7 +5,7 @@ import logging
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -107,6 +107,8 @@ class Listing:
     seller_rating: Optional[float] = None  # 0-5 stars
     seller_review_count: Optional[int] = None
     age_hours: Optional[float] = None  # Time since upload, from the item page's "Hochgeladen" field
+    # Set by the bot loop: the search's preferred keywords found in title/brand
+    preferred: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -540,12 +542,14 @@ def _keyword_in(kw: str, text: str) -> bool:
     return re.search(_keyword_pattern(kw), text) is not None
 
 
-# Checks whether a listing matches the configured criteria: price range and
-# required keywords in title/brand. Returns (is_good, reason_string).
+# Checks whether a listing matches the configured criteria: price range,
+# required keywords and blocked keywords (per search) in title/brand.
+# Returns (is_good, reason_string).
 def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
     min_price = search_config.get("min_price", 0)
     max_price = search_config.get("max_price", 0)
     keywords_required = _keywords(search_config.get("keywords_required"))
+    keywords_blocked = _keywords(search_config.get("keywords_blocked"))
 
     text = f"{listing.title} {listing.brand}".lower()
 
@@ -562,7 +566,19 @@ def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
         if not _keyword_in(kw, text):
             return False, f"Pflicht-Keyword fehlt: '{kw}'"
 
+    for kw in keywords_blocked:
+        if _keyword_in(kw, text):
+            return False, f"Gesperrtes Keyword: '{kw}'"
+
     return True, "Passt allen Kriterien"
+
+
+# Returns the search's preferred keywords (keywords_preferred) that occur in
+# the listing's title/brand, in configured order. They don't filter anything,
+# the notification just highlights them.
+def preferred_keywords(listing: Listing, search_config: dict) -> list[str]:
+    text = f"{listing.title} {listing.brand}".lower()
+    return [kw for kw in _keywords(search_config.get("keywords_preferred")) if _keyword_in(kw, text)]
 
 
 # Checks the details loaded from the item page (fetch_item_details):
