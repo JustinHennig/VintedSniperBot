@@ -14,3 +14,4 @@ config.json
 .venv/
 data/auto_strenge.json
 data/gesperrte_verkaeufer.json
+data/schnell_verkauft_watch.json

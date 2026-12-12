@@ -95,7 +95,26 @@ def blocked_seller_names(settings: dict | None) -> set[str]:
 # "schnell_verkauft_minuten" after the bot first saw it. If it is sold by then,
 # a short note goes to Telegram — to learn which items sell fastest.
 QUICK_SALE_CHECKS_PER_CYCLE = 6
+SALE_WATCH_FILE = "data/schnell_verkauft_watch.json"  # survives restarts
 _sale_watch: dict[str, dict] = {}  # listing id → info, guarded by _seen_lock
+_sale_watch_loaded = False
+
+
+def _sale_watch_sync(save: bool) -> None:  # call with _seen_lock held
+    global _sale_watch_loaded
+    path = project_path(SALE_WATCH_FILE)
+    if not _sale_watch_loaded:
+        _sale_watch_loaded = True
+        try:
+            _sale_watch.update(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    if save:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(_sale_watch, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            logger.warning(f"Could not save {SALE_WATCH_FILE}: {e}")
 
 
 def _watch_for_quick_sale(listing, est_age, name: str, settings: dict | None) -> None:
@@ -103,20 +122,29 @@ def _watch_for_quick_sale(listing, est_age, name: str, settings: dict | None) ->
     if not minutes or est_age is None or est_age * 60 > minutes:
         return
     with _seen_lock:
+        _sale_watch_sync(save=False)
+        if listing.listing_id in _sale_watch:
+            return
         _sale_watch.setdefault(listing.listing_id, {
             "due": time.time() + minutes * 60, "title": listing.title, "price": listing.price,
             "brand": listing.brand, "size": listing.size, "url": listing.url, "search": name,
             "image": listing.image_url,
             "minutes": minutes,
         })
+        _sale_watch_sync(save=True)
 
 
 def check_quick_sales(tg_config: dict) -> None:
     now = time.time()
     with _seen_lock:
+        _sale_watch_sync(save=False)
+        # Entries whose check is long overdue (bot was off) are dropped
+        for i in [i for i, w in _sale_watch.items() if now - w["due"] > 15 * 60]:
+            del _sale_watch[i]
         due = sorted((i for i, w in _sale_watch.items() if w["due"] <= now),
                      key=lambda i: _sale_watch[i]["due"])[:QUICK_SALE_CHECKS_PER_CYCLE]
         items = [(i, _sale_watch.pop(i)) for i in due]
+        _sale_watch_sync(save=True)
     for lid, w in items:
         closed = is_listing_closed(w["url"])
         if closed:
