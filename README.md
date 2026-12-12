@@ -125,6 +125,7 @@ python server.py
 | `keywords_blocked_jeans` (auch `_jacke`, `_hoodie`) | Sperrwörter, die für alle Suchen dieses Typs gelten — zusätzlich zu den eigenen `keywords_blocked` der Suche | `[]` |
 | `always_send_below_eur`   | Inserate unter diesem Preis werden immer gemeldet (💸) — ohne Sperrwörter, Reseller-Filter und KI; nur das Höchstalter gilt (0 = aus) | `5` |
 | `hot_min_likes` / `hot_max_age_minutes` | Inserate mit so vielen Likes, die laut Inseratsseite höchstens so viele Minuten alt sind, werden sofort gemeldet (⚡) — ohne Filter und KI; auch wenn sie kurz vorher schon einmal abgelehnt wurden (0 = aus) | `2` / `1` |
+| `hot_stufen` | Weitere Hot-Stufen als `[Likes, Minuten]`, z. B. `[[3, 2]]` = auch 3 Likes in den ersten 2 Minuten gilt als hot | `[]` |
 | `min_gesamt`              | Jeans unter dieser Gesamtnote (0-10) werden nicht gemeldet. Gesamt = Waschung (KI, halb gewichtet, hochskaliert) + Schnitt (Straight/Baggy/Bootcut/Flared voll, Slim halb) + Preis im Verhältnis zu `max_price` | `7.5` |
 | `min_waschung`            | Jeans mit KI-Waschungsnote darunter werden nie gemeldet, auch nicht bei ⭐-Modellen (keine sichtbare Waschung = höchstens 3). `0` = aus | `0` |
 | `ziel_pro_stunde`         | Automatische Strenge: Wie viele Meldungen pro Stunde gewünscht sind. Alle 10 Minuten wird `min_gesamt` um 0,5 erhöht (zu viele) oder gesenkt (zu wenige). Der aktuelle Wert steht in `data/auto_strenge.json`. `0` = aus | `0` |

@@ -470,6 +470,10 @@ def check_search(
     seen_changed = False
     hot_likes = (settings or {}).get("hot_min_likes", 3)
     hot_minutes = (settings or {}).get("hot_max_age_minutes", 1)
+    # Hot tiers: (likes, minutes) — e.g. 2 likes within 1 min OR 3 likes within
+    # 2 min. "hot_stufen" adds tiers to the basic hot_min_likes/hot_max_age_minutes.
+    hot_tiers = [(hot_likes, hot_minutes)] if hot_likes else []
+    hot_tiers += [(int(l), float(m)) for l, m in (settings or {}).get("hot_stufen", []) if l and m]
     with _seen_lock:
         for lid in [k for k, t in _first_seen.items() if time.time() - t > 2 * 3600]:
             del _first_seen[lid]
@@ -507,15 +511,15 @@ def check_search(
             first = _first_seen.setdefault(listing.listing_id, now)
             recheck = key in seen
         hot_candidate = bool(
-            not first_run and hot_likes and listing.favourite_count >= hot_likes
-            and now - first <= hot_minutes * 60 + 60
+            not first_run
+            and any(listing.favourite_count >= l and now - first <= m * 60 + 60 for l, m in hot_tiers)
             and not (max_age_hours and est_age is not None and est_age > max_age_hours)
         )
         details_loaded = False
         if hot_candidate and listing.listing_id not in seen:
             details_loaded = fetch_item_details(listing)
-            listing.hot = bool(details_loaded and listing.age_hours is not None
-                               and listing.age_hours * 60 <= hot_minutes)
+            listing.hot = bool(details_loaded and listing.age_hours is not None and any(
+                listing.favourite_count >= l and listing.age_hours * 60 <= m for l, m in hot_tiers))
 
         with _seen_lock:
             if recheck and not (listing.hot and listing.listing_id not in seen):
