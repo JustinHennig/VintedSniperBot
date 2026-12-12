@@ -302,6 +302,18 @@ def api_searches_toggle():
     return _update_config_response(change)
 
 
+# Adds a search from a Vinted catalog link: {"url": "...", "name": "..."}.
+# Same as sending the link via Telegram; the search is picked up in the next cycle.
+@app.route("/api/searches/add", methods=["POST"])
+def api_searches_add():
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    if not CATALOG_URL_RE.search(url):
+        return jsonify({"ok": False, "error": "Vinted catalog link required"}), 400
+    reply = _add_search_from_link(url, f"{data.get('name') or ''} {url}")
+    return jsonify({"ok": reply.startswith("➕"), "message": reply})
+
+
 # Updates min_price and/or max_price for a search by name and persists the change to config.json.
 @app.route("/api/searches/price", methods=["POST"])
 def api_searches_price():

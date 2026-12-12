@@ -12,3 +12,5 @@ __pycache__/
 credentials.json
 config.json
 .venv/
+data/auto_strenge.json
+data/gesperrte_verkaeufer.json

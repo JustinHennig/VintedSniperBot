@@ -95,13 +95,16 @@ python server.py
 | `max_price`         | Maximaler **Gesamtpreis** in € inkl. Käuferschutz und Versand (0 = kein Limit) | `40`   |
 | `keywords_required` | Alle Keywords müssen im Titel/der Marke vorkommen                | `["hoodie"]`         |
 | `keywords_blocked`  | Kommt eines dieser Keywords im Titel/der Marke vor, wird das Inserat nicht gemeldet (nur diese Suche) | `["short", "skinny"]` |
-| `keywords_preferred`| Filtert nichts — Treffer mit einem dieser Keywords im Titel/der Marke werden in der Meldung mit ⭐ markiert | `["larkee", "501"]` |
+| `keywords_any`      | Mindestens eines dieser Keywords muss im Titel/der Marke stehen, z. B. eine Liste guter Modelle | `["501", "507", "copper"]` |
+| `keywords_preferred`| Treffer mit einem dieser Keywords im Titel/der Marke werden mit ⭐ markiert und müssen bei Jeans die Mindest-Gesamtnote (`min_gesamt`) nicht erreichen | `["larkee", "501"]` |
 | `catalog_ids`       | Vinted-Kategorien (z.B. `5` = Herren)                            | `[5]`                |
 | `brand_ids`         | Vinted-Marken-IDs                                                | `[53]`               |
 | `size_ids`          | Vinted-Größen-IDs                                                | `[207, 208]`         |
 | `status_ids`        | Zustand: `6` Neu mit Etikett, `1` Neu ohne Etikett, `2` Sehr gut, `3` Gut, `4` Zufriedenstellend | `[6, 1, 2]` |
 | `color_ids`         | Vinted-Farb-IDs                                                  | `[1]`                |
 | `material_ids`      | Vinted-Material-IDs                                              | `[]`                 |
+| `ki_typ`            | Welche KI-Regeln gelten: `jeans`, `jacke`, `hoodie` oder `keine`. Ohne Angabe wird der Typ aus Name/Suchbegriff erkannt | `"keine"` |
+| `farben_gesperrt`    | Jeans-Farben, die diese Suche nicht will (KI erkennt die Farbe): `blau`, `schwarz`, `grau`, `weiss` | `["schwarz"]` |
 | `enabled`           | Suche aktiviert/deaktiviert                                      | `true`               |
 
 **Am einfachsten per Telegram:** Auf vinted.de eine Suche mit allen gewünschten Filtern einstellen und den Link an den Bot schicken — optional mit Namen davor (`Samba LT https://www.vinted.de/catalog?…`). Der Bot übernimmt Suchbegriff, Kategorie, Marken, Größen, Zustand, Farben, Material und Preis aus dem Link und speichert die Suche in `config.json`.
@@ -119,11 +122,21 @@ python server.py
 | `log_file`                | Pfad zur Logdatei (wird bei 5 MB rotiert, 3 alte Dateien bleiben)                                | `logs/bot.log`            |
 | `port`                    | Port des Web-Dashboards (5001, damit er neben dem Kleinanzeigen-Bot auf 5000 laufen kann) | `5001` |
 | `max_hashtags`            | Ab so vielen Hashtags in Titel + Beschreibung gilt ein Inserat als Reseller und wird nicht gemeldet (0 = aus). Gewerbliche Verkäufer werden immer aussortiert (pro Suche erlauben mit `"allow_business": true`); die KI sortiert Inserate mit Studio-/Shop-Fotos aus | `3` |
+| `keywords_blocked_jeans` (auch `_jacke`, `_hoodie`) | Sperrwörter, die für alle Suchen dieses Typs gelten — zusätzlich zu den eigenen `keywords_blocked` der Suche | `[]` |
+| `always_send_below_eur`   | Inserate unter diesem Preis werden immer gemeldet (💸) — ohne Sperrwörter, Reseller-Filter und KI; nur das Höchstalter gilt (0 = aus) | `5` |
 | `hot_min_likes` / `hot_max_age_minutes` | Inserate mit so vielen Likes, die laut Inseratsseite höchstens so viele Minuten alt sind, werden sofort gemeldet (⚡) — ohne Filter und KI; auch wenn sie kurz vorher schon einmal abgelehnt wurden (0 = aus) | `2` / `1` |
 | `min_gesamt`              | Jeans unter dieser Gesamtnote (0-10) werden nicht gemeldet. Gesamt = Waschung (KI, halb gewichtet, hochskaliert) + Schnitt (Straight/Baggy/Bootcut/Flared voll, Slim halb) + Preis im Verhältnis zu `max_price` | `7.5` |
-| `vintage_shop_min_reviews` | Verkäufer mit „vintage“ im Namen und mehr als so vielen Bewertungen gelten als Reseller (0 = aus) | `100` |
+| `min_waschung`            | Jeans mit KI-Waschungsnote darunter werden nie gemeldet, auch nicht bei ⭐-Modellen (keine sichtbare Waschung = höchstens 3). `0` = aus | `0` |
+| `ziel_pro_stunde`         | Automatische Strenge: Wie viele Meldungen pro Stunde gewünscht sind. Alle 10 Minuten wird `min_gesamt` um 0,5 erhöht (zu viele) oder gesenkt (zu wenige). Der aktuelle Wert steht in `data/auto_strenge.json`. `0` = aus | `0` |
+| `min_gesamt_untergrenze`  | Tiefster Wert, auf den die automatische Strenge `min_gesamt` senkt | `2` |
+| `min_gesamt_obergrenze`   | Höchster Wert, auf den die automatische Strenge `min_gesamt` hebt | `9.5` |
+| `vintage_shop_min_reviews` | Verkäufer mit „vint“ im Namen (vintage, totorevint …) und mehr als so vielen Bewertungen gelten als Reseller (0 = aus) | `100` |
 | `max_emojis`              | Ab so vielen Emojis in Titel + Beschreibung gilt ein Inserat als Reseller (0 = aus). Die KI sortiert außerdem Inserate aus, deren Titelbild das Teil getragen zeigt | `5` |
+| `haeufige_uploads_filtern` | Verkäufer mit dem Vinted-Abzeichen „Häufige Uploads“ (lädt regelmäßig mindestens 5 Artikel hoch) gelten als Reseller und werden nicht gemeldet. Ebenso immer: Rabatt für Follower in Titel/Beschreibung, und (KI) Titelbild auf reinweißem Hintergrund | `false` |
+| `verkaeufer_gesperrt` | Verkäufernamen, deren Inserate nie gemeldet werden (z. B. erkannte Reseller). Zusätzlich gilt die Liste in `data/gesperrte_verkaeufer.json`, die im laufenden Betrieb ergänzt werden kann (ohne Neustart) | `["val35140"]` |
+| `schnell_verkauft_minuten` | Jedes frische Inserat der Suchen (ohne weitere Regeln) wird nach so vielen Minuten nochmal geprüft; ist es dann verkauft, kommt eine kurze 💨-Meldung. Zum Lernen, was schnell weggeht. `0` = aus | `0` |
 | `price_tolerance_eur`     | So viele Euro darf der Gesamtpreis inkl. Käuferschutz und Versand über `max_price` liegen | `0` |
+| `nur_artikelpreis`        | `true`: Nur der Preis des Verkäufers zählt für `max_price`, Versand und Käuferschutz werden ignoriert (dann gilt `price_tolerance_eur` nicht) | `false` |
 | `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/` | `true` |
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
 
