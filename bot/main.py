@@ -37,6 +37,8 @@ from bot.scraper import (
     has_search_criteria,
     is_good_deal,
     preferred_keywords,
+    wardrobe_reseller_reason,
+    white_background_share,
 )
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -460,6 +462,27 @@ def check_search(
                     _attempt_failures.pop(listing.listing_id, None)
                 logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller ({count_emojis(listing)} Emojis)")
                 continue
+
+            # Cut-out product shots on pure white are resellers, not private sellers
+            min_white = (settings or {}).get("white_background_share", 0.6)
+            if min_white and not search_config.get("allow_white_background"):
+                share = white_background_share(listing.image_url)
+                if share is not None and share >= min_white:
+                    with _seen_lock:
+                        _attempt_failures.pop(listing.listing_id, None)
+                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller (weißer Hintergrund, {share:.0%} vom Rand)")
+                    continue
+
+            # Seller's wardrobe: many listings in total or many of the same brand.
+            # Only listings that passed everything above get here, and each
+            # seller is looked up at most every 6 h.
+            if not search_config.get("allow_business"):
+                reason = wardrobe_reseller_reason(listing, settings or {})
+                if reason:
+                    with _seen_lock:
+                        _attempt_failures.pop(listing.listing_id, None)
+                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+                    continue
 
             # AI photo check (Gemini): skinny jeans and jackets without fur are not
             # sent. A failed check never drops the listing.
