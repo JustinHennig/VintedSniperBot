@@ -30,6 +30,8 @@ from bot.main import (
 from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
+from bot import werkstatt
+from zentrale.web import bp as zentrale_bp
 
 app = Flask(
     __name__,
@@ -37,6 +39,7 @@ app = Flask(
     static_folder="frontend",
     static_url_path="/static",
 )
+app.register_blueprint(zentrale_bp)  # Listing-Zentrale: /zentrale/ and /api/zentrale/...
 
 # ---------------------------------------------------------------------------
 # Shared state
@@ -646,6 +649,9 @@ def _add_search_from_link(url: str, raw_text: str) -> str:
 
 # Reacts to a single Telegram update (a text command).
 def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
+    # Photos, "fertig", "verkauft", Zentrale button (only with settings.werkstatt)
+    if werkstatt.handle_update(token, update, allowed):
+        return
     message = update.get("message", {})
     chat_id = str(message.get("chat", {}).get("id", ""))
     text = (message.get("text") or "").strip().lower()
@@ -758,7 +764,7 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
             reply = _format_keywords(s) if s else f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen."
         send_telegram_message(reply_config, reply)
     elif text in _HELP_WORDS:
-        send_telegram_message(reply_config, _COMMANDS_HELP)
+        send_telegram_message(reply_config, _COMMANDS_HELP + (werkstatt.HELP if werkstatt.is_enabled() else ""))
     else:
         threading.Thread(
             target=_save_feedback, args=(reply_config, chat_id, sender, raw_text, None), daemon=True
@@ -779,6 +785,7 @@ if __name__ == "__main__":
     logger = logging.getLogger("server")
     logger.info(f"Starting web server — open http://localhost:{port}")
 
+    werkstatt.init(lambda: _config)
     threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
     # Suggestions whose GitHub issue couldn't be created before the restart
     threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()

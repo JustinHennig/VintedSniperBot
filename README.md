@@ -129,6 +129,37 @@ python server.py
 
 ---
 
+## Desktop-App: Zentrale, Fotos, KI (nur am PC)
+
+Auf dem PC wird der Bot zur App mit Listing-Zentrale, Bildbearbeitung und KI-Chat (kostenloses Gemini). Auf dem Raspberry Pi bleibt alles aus (Standard), dort ändert sich nichts.
+
+**Einrichten (einmalig, im Bot-Ordner):**
+
+```bash
+.venv\Scripts\activate
+pip install -r requirements-app.txt
+powershell -ExecutionPolicy Bypass -File deploy\windows\verknuepfung_erstellen.ps1
+```
+
+Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskleiste anheften*. Ein Klick startet den Bot unsichtbar im Hintergrund (falls er nicht schon läuft) und öffnet die Zentrale als eigenes Fenster. Log des Hintergrundprozesses: `logs/server_konsole.log`.
+
+**config.json → `settings`:**
+
+| Feld | Bedeutung |
+| --- | --- |
+| `werkstatt` | `true` = Telegram nimmt Fotos an („fertig <Name>“), Button „📥 In Zentrale“ unter Angeboten, „verkauft <Name> <Preis>“ |
+| `ki_analyse` | `true` = jeder Treffer bekommt die 6-Punkte-Analyse (Echtheit, Etikett, Mängel, Schnitt/Waschung, schlechte Fotos, Gewinn). Braucht den Gemini-Schlüssel |
+| `min_gewinn_eur` | Treffer mit kleinerem geschätztem Gewinn werden nicht gemeldet (0 = aus) |
+| `versand_schaetzung_eur` | Versand für die Gewinnrechnung, wenn das Inserat keinen zeigt (Standard 4,50) |
+| `zentrale_url` | Link, den der Bot in Telegram schickt (Standard `http://localhost:<port>/zentrale/`) |
+| `freistell_modell` | `birefnet-general` (beste Kanten, braucht kurz ~8 GB RAM) oder `isnet-general-use` (~1 GB, schwächer) |
+
+**credentials.json:** Chat, Listing-Texte und Analyse laufen über den vorhandenen `gemini`-Block (kostenloses Kontingent, keine Kosten). Optional `"chat_model"` im `gemini`-Block.
+
+**Ablauf:** Fund in Telegram → „📥 In Zentrale“ (EK inkl. Käuferschutz + Versand wird übernommen) → Teil ist da: Fotos als *Datei* an den Bot schicken (inkl. Zettel mit Maßen), dann „fertig Diesel Zavor“ → der Bot legt die Fotos auf den Beton-Hintergrund (Perspektive und Licht wie im Original, nichts wird abgeschnitten), liest Zettel und Etikett, schreibt Titel/Hashtags, speichert alles in der Zentrale und schickt die ZIP zurück. Beschreibungen mit Kopier-Knopf stehen in der Zentrale. Verkauft: „verkauft zavor 31“ oder im Chat.
+
+Daten liegen in `data/zentrale/` (`zentrale.json`, `fotos/`, `thumbs/`, nicht in Git). Der Bot loggt sich nirgends ein, kauft nichts und postet nichts.
+
 ## Betrieb auf dem Raspberry Pi
 
 Der Bot läuft auf dem Pi in `~/VintedSniperBot` als systemd-Dienst `vintedbot` (Port 5001). Die Dateien in `deploy/` sind die Vorlagen dafür.
