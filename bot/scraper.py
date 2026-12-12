@@ -109,6 +109,12 @@ class Listing:
     age_hours: Optional[float] = None  # Time since upload, from the item page's "Hochgeladen" field
     # Set by the bot loop: the search's preferred keywords found in title/brand
     preferred: list[str] = field(default_factory=list)
+    # Filled in by fetch_item_details(): all photos of the listing (large size), main photo first
+    photo_urls: list[str] = field(default_factory=list)
+    description: str = ""  # Filled in by fetch_item_details()
+    hot: bool = False  # Many likes within the first minute: sent without AI/reseller checks
+    # Set by the bot loop: AI photo check verdict (None = not checked)
+    ki: Optional[dict] = None
 
 
 # ---------------------------------------------------------------------------
@@ -430,6 +436,61 @@ def _parse_shipping(payload: str) -> tuple[Optional[float], bool]:
     return price, bool(block.get("areMultipleShippingOptionsAvailable"))
 
 
+# The listing's description text from the item page ("" if not found).
+def _parse_description(payload: str) -> str:
+    idx = payload.find('"description":"')
+    if idx < 0:
+        return ""
+    try:
+        text, _ = json.JSONDecoder().raw_decode(payload, idx + len('"description":'))
+    except ValueError:
+        return ""
+    return text if isinstance(text, str) else ""
+
+
+# First blocked keyword found in the given text (description, label text
+# read from the photos), or None. Same matching rules as for the title.
+def blocked_keyword_in(text: str, search_config: dict) -> str | None:
+    text = (text or "").lower()
+    for kw in _keywords(search_config.get("keywords_blocked")):
+        if _keyword_in(kw, text):
+            return kw
+    return None
+
+
+# Number of hashtags in title and description — resellers stuff their
+# listings with them ("#y2k #vintage #baggy …").
+def count_hashtags(listing: Listing) -> int:
+    return len(re.findall(r"#\w", f"{listing.title} {listing.description}"))
+
+
+# Number of emojis in title and description — another reseller habit.
+_EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF]")
+
+
+def count_emojis(listing: Listing) -> int:
+    return len(_EMOJI_RE.findall(f"{listing.title} {listing.description}"))
+
+
+# Photo URLs (800 px) of the item page's own "photos" array, main photo first.
+# Only decorates the AI check: an unparsable block gives an empty list.
+def _parse_photos(payload: str) -> list[str]:
+    idx = payload.find('"photos":[')
+    if idx < 0:
+        return []
+    try:
+        photos, _ = json.JSONDecoder().raw_decode(payload, idx + len('"photos":'))
+    except ValueError:
+        return []
+    urls = []
+    for p in sorted(photos, key=lambda p: not p.get("is_main")):
+        thumbs = {t.get("type"): t.get("url") for t in p.get("thumbnails") or []}
+        url = p.get("url") or thumbs.get("thumb310x430")
+        if url:
+            urls.append(url)
+    return urls
+
+
 # Sets seller name, rating (0-5 stars) and review count from Vinted's user API.
 # Fallback for item pages whose seller block couldn't be parsed. A single
 # attempt only: a 401 here must neither cost backoff time nor reset the
@@ -453,6 +514,8 @@ def fetch_item_details(listing: Listing) -> bool:
     try:
         payload = _rsc_payload(_http_get(listing.url))
         listing.shipping_price, listing.shipping_from = _parse_shipping(payload)
+        listing.photo_urls = _parse_photos(payload)
+        listing.description = _parse_description(payload)
         upload = _UPLOAD_RE.search(payload)
         if upload:
             listing.age_hours = parse_upload_age(upload.group(1))
@@ -551,6 +614,9 @@ def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
     keywords_required = _keywords(search_config.get("keywords_required"))
     keywords_blocked = _keywords(search_config.get("keywords_blocked"))
 
+    if listing.is_business and search_config.get("allow_business", False) is not True:
+        return False, "Gewerblicher Verkäufer"
+
     text = f"{listing.title} {listing.brand}".lower()
 
     if listing.price is None:
@@ -587,7 +653,8 @@ def preferred_keywords(listing: Listing, search_config: dict) -> list[str]:
 #   - the total price — item + buyer protection + shipping — must not exceed
 #     the search's max_price.
 # Returns (is_good, reason_string).
-def check_item_details(listing: Listing, search_config: dict, max_age_hours: float) -> tuple[bool, str]:
+def check_item_details(listing: Listing, search_config: dict, max_age_hours: float,
+                       price_tolerance: float = 0) -> tuple[bool, str]:
     if max_age_hours and listing.age_hours is not None and listing.age_hours > max_age_hours:
         return False, f"Zu alt: vor {listing.age_hours:g} h hochgeladen (Max: {max_age_hours:g} h)"
 
@@ -595,7 +662,7 @@ def check_item_details(listing: Listing, search_config: dict, max_age_hours: flo
     base = listing.total_price if listing.total_price is not None else listing.price
     if max_price and base is not None:
         total = base + (listing.shipping_price or 0)
-        if total > max_price:
-            return False, f"Gesamtpreis {total:.2f}€ inkl. Käuferschutz & Versand zu hoch (Max: {max_price}€)"
+        if total > max_price + (price_tolerance or 0):
+            return False, f"Gesamtpreis {total:.2f}€ inkl. Käuferschutz & Versand zu hoch (Max: {max_price}€ + {price_tolerance or 0:g}€ Spielraum)"
 
     return True, "Passt allen Kriterien"
