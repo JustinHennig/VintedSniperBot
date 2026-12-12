@@ -17,6 +17,7 @@ from threading import Lock
 
 import schedule
 
+from bot import bildcheck
 from bot.notifier import (
     active_chat_ids,
     notify_new_listing,
@@ -30,6 +31,9 @@ from bot.scraper import (
     fetch_item_details,
     fetch_listings,
     fetch_newest_listing_id,
+    blocked_keyword_in,
+    count_emojis,
+    count_hashtags,
     has_search_criteria,
     is_good_deal,
     preferred_keywords,
@@ -51,13 +55,16 @@ _seen_lock = Lock()
 # then it is re-checked in the next cycle.
 MAX_ATTEMPTS = 3
 _attempt_failures: dict[str, int] = {}  # listing id → failed attempts, guarded by _seen_lock
+# listing id → time the bot first saw it (for "many likes within the first
+# minute"), guarded by _seen_lock. In memory only, pruned after 2 hours.
+_first_seen: dict[str, float] = {}
 
 # Log file size at which it is rotated, and how many old files are kept
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 
 # Lowest allowed check interval — anything below would hammer Vinted
-MIN_INTERVAL_MINUTES = 1
+MIN_INTERVAL_MINUTES = 0.25
 
 
 # Resolves a path from config.json: relative paths count from the project
@@ -274,6 +281,7 @@ def check_search(
     stop_event,
     max_age_hours: float = 5,
     newest_id: int | None = None,
+    settings: dict | None = None,
 ) -> bool | None:
     name = search_name(search_config)
 
@@ -314,6 +322,11 @@ def check_search(
     new_count = 0
     checked_count = 0
     seen_changed = False
+    hot_likes = (settings or {}).get("hot_min_likes", 3)
+    hot_minutes = (settings or {}).get("hot_max_age_minutes", 1)
+    with _seen_lock:
+        for lid in [k for k, t in _first_seen.items() if time.time() - t > 2 * 3600]:
+            del _first_seen[lid]
 
     # Vinted answered, so the search counts as initialised — even if it has no
     # listings yet. Its first listing is then reported, not just marked as seen.
@@ -334,8 +347,32 @@ def check_search(
         # (e.g. wrong size) must still be checked by another search.
         # Duplicate notifications are prevented separately below.
         key = _seen_key(name, listing.listing_id)
+
+        # Hot listing: enough likes (already in the search results, no extra
+        # request) within the first minute after upload — sent right away,
+        # ignoring all other rules and skipping the AI check. The exact upload
+        # time comes from the item page, which is loaded first for candidates.
+        # Also catches listings this search rejected a moment ago whose likes
+        # rose since (only shortly after the bot first saw them, so old liked
+        # listings don't cost an item page request every cycle).
+        est_age = estimate_age_hours(listing.listing_id, newest_id)
+        now = time.time()
         with _seen_lock:
-            if key in seen:
+            first = _first_seen.setdefault(listing.listing_id, now)
+            recheck = key in seen
+        hot_candidate = bool(
+            not first_run and hot_likes and listing.favourite_count >= hot_likes
+            and now - first <= hot_minutes * 60 + 60
+            and not (max_age_hours and est_age is not None and est_age > max_age_hours)
+        )
+        details_loaded = False
+        if hot_candidate and listing.listing_id not in seen:
+            details_loaded = fetch_item_details(listing)
+            listing.hot = bool(details_loaded and listing.age_hours is not None
+                               and listing.age_hours * 60 <= hot_minutes)
+
+        with _seen_lock:
+            if recheck and not (listing.hot and listing.listing_id not in seen):
                 continue
             seen.add(key)
             seen_changed = True
@@ -351,10 +388,14 @@ def check_search(
             logger.info(f"Skipped listing {listing.listing_id}: already notified by another search")
             continue
 
-        good, reason = is_good_deal(listing, search_config)
-        if not good:
-            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
-            continue
+        if listing.hot:
+            logger.info(f"Hot listing {listing.listing_id}: {listing.favourite_count} likes "
+                        f"{listing.age_hours * 3600:.0f} s after upload — sent without further checks")
+        else:
+            good, reason = is_good_deal(listing, search_config)
+            if not good:
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+                continue
 
         if stop_event.is_set():
             break
@@ -369,25 +410,72 @@ def check_search(
         # bumps). Their age is estimated from the listing ID first, so clearly
         # old ones don't cost an item page request each — too many of those
         # requests get the bot rate-limited (HTTP 429).
-        est_age = estimate_age_hours(listing.listing_id, newest_id)
-        if max_age_hours and est_age is not None and est_age > max_age_hours * 2:
+        if not listing.hot and max_age_hours and est_age is not None and est_age > max_age_hours * 2:
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': wahrscheinlich zu alt (geschätzt ~{est_age:.0f} h)")
             continue
 
-        # Item page: upload time, shipping price, seller rating.
-        # Without it the age is unknown, so the listing is never sent blind.
-        if not fetch_item_details(listing):
-            _retry_next_cycle(listing.listing_id, key, seen, "details not loadable")
-            continue
-        if listing.age_hours is None:
-            listing.age_hours = est_age  # upload time missing on the page
+        if not listing.hot:
+            # Item page: upload time, shipping price, seller rating.
+            # Without it the age is unknown, so the listing is never sent blind.
+            if not details_loaded and not fetch_item_details(listing):
+                _retry_next_cycle(listing.listing_id, key, seen, "details not loadable")
+                continue
+            if listing.age_hours is None:
+                listing.age_hours = est_age  # upload time missing on the page
 
-        good, reason = check_item_details(listing, search_config, max_age_hours)
-        if not good:
-            with _seen_lock:
-                _attempt_failures.pop(listing.listing_id, None)
-            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
-            continue
+            good, reason = check_item_details(listing, search_config, max_age_hours,
+                                              (settings or {}).get("price_tolerance_eur", 0))
+            if not good:
+                with _seen_lock:
+                    _attempt_failures.pop(listing.listing_id, None)
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+                continue
+
+            # Vintage shops: "vintage" in the seller name plus many reviews
+            shop_reviews = (settings or {}).get("vintage_shop_min_reviews", 100)
+            if shop_reviews and "vintage" in listing.seller_name.lower() \
+                    and (listing.seller_review_count or 0) > shop_reviews:
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller "
+                            f"('{listing.seller_name}', {listing.seller_review_count} Bewertungen)")
+                continue
+
+            # Resellers stuff title/description with hashtags
+            max_tags = (settings or {}).get("max_hashtags", 3)
+            if max_tags and count_hashtags(listing) >= max_tags:
+                with _seen_lock:
+                    _attempt_failures.pop(listing.listing_id, None)
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller ({count_hashtags(listing)} Hashtags)")
+                continue
+
+            kw = blocked_keyword_in(listing.description, search_config)
+            if kw:
+                with _seen_lock:
+                    _attempt_failures.pop(listing.listing_id, None)
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrtes Keyword in Beschreibung: '{kw}'")
+                continue
+
+            max_emojis = (settings or {}).get("max_emojis", 5)
+            if max_emojis and count_emojis(listing) >= max_emojis:
+                with _seen_lock:
+                    _attempt_failures.pop(listing.listing_id, None)
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller ({count_emojis(listing)} Emojis)")
+                continue
+
+            # AI photo check (Gemini): skinny jeans and jackets without fur are not
+            # sent. A failed check never drops the listing.
+            typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings or {}) else None
+            if typ:
+                listing.ki = bildcheck.check_listing(listing, typ)
+            if listing.ki and typ == "jeans":
+                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+                reason = bildcheck.reject_reason(listing.ki, settings)
+                if not reason and listing.ki:
+                    kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
+                    if kw:
+                        reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
+                if reason:
+                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+                    continue
 
         # Reserve the plain listing ID so a parallel search can't notify the same listing again
         with _seen_lock:
@@ -485,7 +573,7 @@ def run_all_searches(config: dict, seen: set[str], stop_event=None) -> None:
         try:
             return check_search(
                 search, seen, tg_config, seen_file, stop_event,
-                max_age_hours, newest_id,
+                max_age_hours, newest_id, settings,
             )
         except Exception as e:
             logger.error(

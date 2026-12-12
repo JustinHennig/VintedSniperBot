@@ -118,6 +118,13 @@ python server.py
 | `seen_listings_file`      | Pfad zur Datei mit bereits gesehenen IDs                                                         | `data/seen_listings.json` |
 | `log_file`                | Pfad zur Logdatei (wird bei 5 MB rotiert, 3 alte Dateien bleiben)                                | `logs/bot.log`            |
 | `port`                    | Port des Web-Dashboards (5001, damit er neben dem Kleinanzeigen-Bot auf 5000 laufen kann) | `5001` |
+| `max_hashtags`            | Ab so vielen Hashtags in Titel + Beschreibung gilt ein Inserat als Reseller und wird nicht gemeldet (0 = aus). Gewerbliche Verkäufer werden immer aussortiert (pro Suche erlauben mit `"allow_business": true`); die KI sortiert Inserate mit Studio-/Shop-Fotos aus | `3` |
+| `hot_min_likes` / `hot_max_age_minutes` | Inserate mit so vielen Likes, die laut Inseratsseite höchstens so viele Minuten alt sind, werden sofort gemeldet (⚡) — ohne Filter und KI; auch wenn sie kurz vorher schon einmal abgelehnt wurden (0 = aus) | `2` / `1` |
+| `min_gesamt`              | Jeans unter dieser Gesamtnote (0-10) werden nicht gemeldet. Gesamt = Waschung (KI, halb gewichtet, hochskaliert) + Schnitt (Straight/Baggy/Bootcut/Flared voll, Slim halb) + Preis im Verhältnis zu `max_price` | `7.5` |
+| `vintage_shop_min_reviews` | Verkäufer mit „vintage“ im Namen und mehr als so vielen Bewertungen gelten als Reseller (0 = aus) | `100` |
+| `max_emojis`              | Ab so vielen Emojis in Titel + Beschreibung gilt ein Inserat als Reseller (0 = aus). Die KI sortiert außerdem Inserate aus, deren Titelbild das Teil getragen zeigt | `5` |
+| `price_tolerance_eur`     | So viele Euro darf der Gesamtpreis inkl. Käuferschutz und Versand über `max_price` liegen | `0` |
+| `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/` | `true` |
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
 
 ---

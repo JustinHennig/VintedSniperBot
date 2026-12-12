@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import requests
+from bot.bildcheck import format_lines as ki_lines
 from bot.scraper import Listing
 
 logger = logging.getLogger(__name__)
@@ -164,6 +165,14 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
     if seller:
         lines.append(f"👤 {' · '.join(seller)}")
 
+
+    if listing.hot:
+        lines[0] = f"⚡ {lines[0]}"
+        secs = f"{listing.age_hours * 3600:.0f} Sek." if listing.age_hours is not None else "der ersten Minute"
+        lines.append(f"⚡ HOT: {listing.favourite_count} Likes nach {secs} — sofort geschickt, ohne Regeln & KI")
+    lines.extend(ki_lines(listing.ki))
+    if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
+        lines[0] = f"🔥 {lines[0]}"
 
     lines.append(listing.url)
 

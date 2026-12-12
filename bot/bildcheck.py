@@ -1,0 +1,423 @@
+# AI photo check via the Google Gemini API.
+#
+# Jeans: colour (anything but blue/black/grey/white is not sent), wash, Y2K score 0-10, honeycombs, distressing,
+#        contrast stitching, fit. Skinny jeans are not sent.
+# Jackets: fur lining or fur collar required, otherwise not sent.
+# Hoodies: only with fur/sherpa lining or a good print.
+# Other items: no check.
+#
+# Key from credentials.json: {"gemini": {"api_key": "...", "model": "..."}}.
+# Without a key the check is skipped. A failed check (quota, timeout, error)
+# never drops a listing: it is sent without AI line.
+#
+# Reference photos of what the user likes are read from referenzen/<folder>/
+# and sent along with every request of that item type.
+
+import base64
+import json
+import logging
+import mimetypes
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from threading import Lock
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).parent.parent
+CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
+REFERENCE_DIR = PROJECT_ROOT / "referenzen"
+
+DEFAULT_MODEL = "gemini-flash-lite-latest"
+API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+MAX_LISTING_PHOTOS = 3
+MAX_REFERENCE_PHOTOS = 12
+# Free tier allows only a few requests per minute: keep calls spaced out.
+MIN_SECONDS_BETWEEN_CALLS = 6
+# A search thread waits at most this long for its turn, then sends without check
+MAX_WAIT_SECONDS = 60
+# After a quota error (HTTP 429) no calls for this long: short for the
+# per-minute limits, long once the daily quota is used up.
+QUOTA_PAUSE_MINUTES = 2
+DAILY_QUOTA_PAUSE_MINUTES = 60
+
+_lock = Lock()  # guards _next_call and _paused_until
+_next_call = 0.0
+_paused_until: datetime | None = None
+
+# Item type from search name / query / listing title
+# "hoodie" comes first so a "Sweatjacke" or "Zip Hoodie" gets the hoodie rules.
+_TYPE_WORDS = {
+    "hoodie": ("hoodie", "sweatjacke", "sweatshirt", "pullover", "zip hoodie", "kapuzenpulli"),
+    "jeans": ("jeans", "jean", "hose", "denim", "pants", "baggy", "bootcut"),
+    "jacke": ("jacke", "jacket", "parka", "bomber", "mantel", "coat", "winterjacke"),
+}
+
+_JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinted.
+{refs}Beurteile die Hose im Inserat (Titel: "{title}", Marke: {brand}) anhand ihrer Fotos:
+- farbe: Grundfarbe der Hose: "blau" (alle Denim-Blautöne), "schwarz", "grau", "weiss" oder "andere" (z. B. rot, grün, gelb, pink, beige, braun)
+- waschung: "hell", "mittel" oder "dunkel"
+- y2k_score 0-10: wie sehr die Hose dem gesuchten Y2K-Stil entspricht. Hoch bei starken Waschungseffekten
+  (Whiskers, Honeycombs in den Kniekehlen, Fading/Aufhellungen an Oberschenkeln, Crinkle-/Knitter-Waschung,
+  Kontrast zwischen hellen und dunklen Stellen, Tinting/Dirty Wash), Distressing und auffälligen Details
+  (dicke Kontrastnähte, Flap-Pockets, bestickte oder verzierte Gesäßtaschen, Lederpatches).
+  Sei streng: Eine gewöhnliche mittelblaue Waschung mit nur leichten Aufhellungen an Oberschenkeln/Knien, wie bei
+  fast jeder Jeans, ist KEIN Y2K-Merkmal (y2k_score höchstens 4). Hohe Werte nur bei deutlich sichtbaren,
+  kontrastreichen Effekten wie in den guten Referenzbildern.
+  WICHTIG: Hat die Hose keine sichtbare Waschung (gleichmäßig einfarbig, kaum Aufhellungen, keine Whiskers/
+  Honeycombs/Fading), ist y2k_score höchstens 3 — egal welche Marke oder welcher Schnitt.
+  Niedrig bei gleichmäßig einfarbigen, glatten, schlichten Hosen und bei neuen Fast-Fashion-Hosen im
+  "Y2K-Look" (Barrel-Fit, Strass, aufgedruckte/gestickte Flammen, Shein-artige Produktfotos) — gesucht sind
+  echte Jeans aus den 2000ern.
+- honeycombs: true, wenn Honeycomb-Falten (Waben-Effekt hinter den Knien) zu sehen sind
+- distressed: true bei Rissen, Löchern, Abnutzungen, ausgefransten Säumen
+- kontrastnaehte: true bei auffälligen, kontrastreichen Ziernähten oder Stickereien
+- fit: "baggy", "straight", "bootcut", "flared", "slim", "skinny" oder "unbekannt". "skinny": das Bein liegt am
+  Unterschenkel eng an oder läuft zum Saum deutlich schmaler zu als am Knie (Röhre / Tapered-Slim). "straight" nur,
+  wenn die Beinweite vom Knie bis zum Saum gleich bleibt und locker sitzt.
+- zu_kaputt: true, wenn die Hose zu stark beschädigt ist: große Löcher/Risse, abgeschnittene oder stark ausgefranste
+  Säume, nachträglich eingesetzte Reißverschlüsse oder andere DIY-Umbauten, dazu eine flache, langweilige Waschung.
+  Leichtes, typisches Y2K-Distressing ab Werk zählt NICHT als zu kaputt.
+- studio_foto: true, wenn die Inseratsfotos wie von einem Reseller/Shop aussehen: einheitlicher Studio- oder
+  Fotohintergrund (glatte graue/weiße Fläche, Fotohintergrund-Papier), professionelle Beleuchtung, gestylte
+  Outfit-Kombinationen mehrerer Teile, Collagen oder Wasserzeichen. false bei normalen privaten Fotos
+  (Boden, Bett, Kleiderbügel an Tür/Schrank, Wohnung im Hintergrund). Die Referenzbilder zeigen nur den
+  gesuchten Kleidungsstil — ihr Fotohintergrund spielt für die Bewertung keine Rolle.
+- getragen_titelbild: true, wenn das ERSTE Foto des Inserats (Titelbild) das Teil angezogen zeigt — an einer Person
+  (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
+- etikett: alle Wörter zu Schnitt, Passform und Material, die auf Etiketten, Labels oder Hangtags in den Fotos
+  lesbar sind (z. B. "slim skinny stretch", "bootcut", "regular straight"), sonst leerer Text
+- kurz: max. 8 Wörter auf Deutsch, was die Hose besonders macht
+Antworte nur mit JSON."""
+
+_JACKE_PROMPT = """Du prüfst eine Jacke aus einem Vinted-Inserat (Titel: "{title}", Marke: {brand}).
+{refs}Gesucht sind nur Jacken mit Fell: Fell-/Teddy-/Sherpa-Futter innen oder ein Fellkragen bzw. Fellrand an der Kapuze
+(Kunstfell zählt auch).
+- fell_innen: true, wenn innen Fell/Teddy/Sherpa-Futter zu sehen ist
+- fellkragen: true, wenn ein Fellkragen oder Fellrand an der Kapuze zu sehen ist
+- erkennbar: false, wenn die Fotos weder das Innere noch Kragen/Kapuze ausreichend zeigen
+- studio_foto: true, wenn die Inseratsfotos wie von einem Reseller/Shop aussehen: einheitlicher Studio- oder
+  Fotohintergrund (glatte graue/weiße Fläche, Fotohintergrund-Papier), professionelle Beleuchtung, gestylte
+  Outfit-Kombinationen mehrerer Teile, Collagen oder Wasserzeichen. false bei normalen privaten Fotos
+  (Boden, Bett, Kleiderbügel an Tür/Schrank, Wohnung im Hintergrund). Die Referenzbilder zeigen nur den
+  gesuchten Kleidungsstil — ihr Fotohintergrund spielt für die Bewertung keine Rolle.
+- getragen_titelbild: true, wenn das ERSTE Foto des Inserats (Titelbild) das Teil angezogen zeigt — an einer Person
+  (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
+- kurz: max. 8 Wörter auf Deutsch
+Antworte nur mit JSON."""
+
+_HOODIE_PROMPT = """Du prüfst einen Hoodie / Pullover aus einem Vinted-Inserat (Titel: "{title}", Marke: {brand}).
+{refs}Gesucht sind nur Teile mit Fell-/Teddy-/Sherpa-Futter (z. B. in der Kapuze) ODER mit einem guten Print:
+große, auffällige Vintage-/Athletic-Prints mit Schriftzug, Zahlen, Logos oder Applikationen (z. B. Superdry
+"Athletic"/"Osaka"-Stil, College-Prints, Ärmel-Prints). Kein guter Print sind: kleine Logos/Patches auf der Brust,
+schlichte Farbblöcke, Streifen, Camouflage, Blumen-/Allover-Muster, Tie-Dye oder einfarbige Teile.
+- fell: true, wenn Fell-/Teddy-/Sherpa-Futter zu sehen ist
+- guter_print: true, wenn ein guter Print im obigen Sinn zu sehen ist
+- studio_foto: true, wenn die Inseratsfotos wie von einem Reseller/Shop aussehen: einheitlicher Studio- oder
+  Fotohintergrund (glatte graue/weiße Fläche, Fotohintergrund-Papier), professionelle Beleuchtung, gestylte
+  Outfit-Kombinationen mehrerer Teile, Collagen oder Wasserzeichen. false bei normalen privaten Fotos
+  (Boden, Bett, Kleiderbügel an Tür/Schrank, Wohnung im Hintergrund). Die Referenzbilder zeigen nur den
+  gesuchten Kleidungsstil — ihr Fotohintergrund spielt für die Bewertung keine Rolle.
+- getragen_titelbild: true, wenn das ERSTE Foto des Inserats (Titelbild) das Teil angezogen zeigt — an einer Person
+  (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
+- kurz: max. 8 Wörter auf Deutsch
+Antworte nur mit JSON."""
+
+_SCHEMAS = {
+    "jeans": {
+        "type": "OBJECT",
+        "properties": {
+            "farbe": {"type": "STRING", "enum": ["blau", "schwarz", "grau", "weiss", "andere"]},
+            "waschung": {"type": "STRING", "enum": ["hell", "mittel", "dunkel"]},
+            "y2k_score": {"type": "INTEGER"},
+            "honeycombs": {"type": "BOOLEAN"},
+            "distressed": {"type": "BOOLEAN"},
+            "kontrastnaehte": {"type": "BOOLEAN"},
+            "zu_kaputt": {"type": "BOOLEAN"},
+            "etikett": {"type": "STRING"},
+            "fit": {"type": "STRING", "enum": ["baggy", "straight", "bootcut", "flared", "slim", "skinny", "unbekannt"]},
+            "studio_foto": {"type": "BOOLEAN"},
+            "getragen_titelbild": {"type": "BOOLEAN"},
+            "kurz": {"type": "STRING"},
+        },
+        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "kurz"],
+    },
+    "jacke": {
+        "type": "OBJECT",
+        "properties": {
+            "fell_innen": {"type": "BOOLEAN"},
+            "fellkragen": {"type": "BOOLEAN"},
+            "erkennbar": {"type": "BOOLEAN"},
+            "studio_foto": {"type": "BOOLEAN"},
+            "getragen_titelbild": {"type": "BOOLEAN"},
+            "kurz": {"type": "STRING"},
+        },
+        "required": ["fell_innen", "fellkragen", "erkennbar", "studio_foto", "getragen_titelbild", "kurz"],
+    },
+    "hoodie": {
+        "type": "OBJECT",
+        "properties": {
+            "fell": {"type": "BOOLEAN"},
+            "guter_print": {"type": "BOOLEAN"},
+            "studio_foto": {"type": "BOOLEAN"},
+            "getragen_titelbild": {"type": "BOOLEAN"},
+            "kurz": {"type": "STRING"},
+        },
+        "required": ["fell", "guter_print", "studio_foto", "getragen_titelbild", "kurz"],
+    },
+}
+
+# Per type: (good folder, bad folder) below referenzen/
+_TITLE_FITS = [
+    ("bootcut", "bootcut"), ("boot cut", "bootcut"), ("flare", "flared"), ("schlag", "flared"),
+    ("baggy", "baggy"), ("wide", "baggy"), ("weit", "baggy"), ("loose", "baggy"),
+    ("straight", "straight"), ("gerade", "straight"), ("regular", "straight"),
+]
+
+_REF_FOLDERS = {
+    "jeans": ("jeans-gut", "jeans-schlecht"),
+    "jacke": ("jacke-fell", "jacke-ohne-fell"),
+    "hoodie": ("hoodie-gut", "hoodie-schlecht"),
+}
+_REF_GOOD = {
+    "jeans": "Bild {a}-{b}: Referenzbeispiele für Hosen, die sich sehr gut verkaufen (y2k_score 9-10).\n",
+    "jacke": "Bild {a}-{b}: Referenzbeispiele für gesuchte Teile mit Fell.\n",
+    "hoodie": "Bild {a}-{b}: Referenzbeispiele für gesuchte Hoodies (guter Print oder Fell).\n",
+}
+_REF_BAD = {
+    "jeans": "Bild {a}-{b}: Referenzbeispiele für Hosen, die NICHT gesucht sind (y2k_score 0-3).\n",
+    "jacke": "Bild {a}-{b}: Referenzbeispiele für Jacken OHNE Fell (nicht gesucht).\n",
+    "hoodie": "Bild {a}-{b}: Referenzbeispiele für Hoodies/Pullover, die NICHT gesucht sind.\n",
+}
+
+
+def _gemini_credentials() -> dict:
+    try:
+        creds = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return creds.get("gemini") or {}
+
+
+def is_enabled(settings: dict) -> bool:
+    return bool(_gemini_credentials().get("api_key")) and settings.get("ki_bildcheck", True) is not False
+
+
+# "jeans", "jacke" or None (no check) — the search's "ki_typ" field wins,
+# otherwise guessed from search name/query, then from the listing title.
+def item_type(search_config: dict, listing) -> str | None:
+    explicit = search_config.get("ki_typ")
+    if explicit is not None:
+        return explicit if explicit in _SCHEMAS else None
+    for text in (f"{search_config.get('name', '')} {search_config.get('query', '')}", listing.title):
+        words = text.lower()
+        for typ, keys in _TYPE_WORDS.items():
+            if any(k in words for k in keys):
+                return typ
+    return None
+
+
+def _reference_files(folder_name: str) -> list[Path]:
+    folder = REFERENCE_DIR / folder_name
+    if not folder.is_dir():
+        return []
+    files = sorted(p for p in folder.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
+    return files[:MAX_REFERENCE_PHOTOS]
+
+
+# Reference images (good first, then bad) and the text that explains them.
+# The listing's own photos come first (photo 1 = title photo), the
+# references after them — with the references first the model mixed up
+# which picture is the listing's title photo.
+def _references(typ: str, n_item: int) -> tuple[list[dict], str]:
+    good, bad = (_reference_files(f) for f in _REF_FOLDERS[typ])
+    text = (f"Bild 1-{n_item}: Fotos des zu prüfenden Inserats, Bild 1 ist das Titelbild.\n"
+            if n_item > 1 else "Bild 1: einziges Foto (Titelbild) des zu prüfenden Inserats.\n")
+    a = n_item + 1
+    if good:
+        text += _REF_GOOD[typ].format(a=a, b=a + len(good) - 1)
+        a += len(good)
+    if bad:
+        text += _REF_BAD[typ].format(a=a, b=a + len(bad) - 1)
+    if good or bad:
+        text += "Alle Fragen beziehen sich nur auf die Fotos des Inserats, nicht auf die Referenzbilder.\n"
+    return _image_parts(good + bad), text
+
+
+def _image_parts(files: list[Path]) -> list[dict]:
+    parts = []
+    for p in files:
+        mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
+        parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(p.read_bytes()).decode()}})
+    return parts
+
+
+def _photo_part(url: str) -> dict | None:
+    try:
+        r = requests.get(url, timeout=15)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        logger.info(f"Photo not loadable for AI check: {e}")
+        return None
+    mime = r.headers.get("Content-Type", "image/jpeg").split(";")[0]
+    return {"inline_data": {"mime_type": mime, "data": base64.b64encode(r.content).decode()}}
+
+
+# Waits for the next free call slot. False if the slot is too far away or the
+# quota is used up — the caller then sends the listing without check.
+def _acquire_slot() -> bool:
+    global _next_call
+    with _lock:
+        if _paused_until and datetime.now() < _paused_until:
+            return False
+        now = time.monotonic()
+        start = max(now, _next_call)
+        if start - now > MAX_WAIT_SECONDS:
+            return False
+        _next_call = start + MIN_SECONDS_BETWEEN_CALLS
+    time.sleep(max(0.0, start - time.monotonic()))
+    return True
+
+
+# Returns the verdict dict (plus "typ") or None if not checked.
+def check_listing(listing, typ: str) -> dict | None:
+    global _paused_until
+    creds = _gemini_credentials()
+    key = creds.get("api_key")
+    photos = listing.photo_urls or ([listing.image_url] if listing.image_url else [])
+    if not key or not photos:
+        return None
+    if not _acquire_slot():
+        logger.info(f"AI check skipped for {listing.listing_id}: rate limit / quota")
+        return None
+
+    try:
+        item_parts = [p for p in (_photo_part(u) for u in photos[:MAX_LISTING_PHOTOS]) if p]
+        if not item_parts:
+            return None
+        refs, ref_text = _references(typ, len(item_parts))
+        prompt = {"jeans": _JEANS_PROMPT, "jacke": _JACKE_PROMPT, "hoodie": _HOODIE_PROMPT}[typ].format(
+            refs=ref_text, title=listing.title, brand=listing.brand or "unbekannt",
+        )
+        body = {
+            "contents": [{"parts": item_parts + refs + [{"text": prompt}]}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "responseSchema": _SCHEMAS[typ],
+                "temperature": 0,
+                # Low resolution: ~260 instead of ~1100 tokens per image, so the
+                # free tier's tokens-per-minute limit isn't hit after a few listings
+                "mediaResolution": "MEDIA_RESOLUTION_LOW",
+            },
+        }
+        model = creds.get("model") or DEFAULT_MODEL
+        resp = requests.post(API_URL.format(model=model), json=body, timeout=60,
+                             headers={"x-goog-api-key": key})
+        if resp.status_code == 429:
+            minutes = DAILY_QUOTA_PAUSE_MINUTES if "PerDay" in resp.text else QUOTA_PAUSE_MINUTES
+            with _lock:
+                _paused_until = datetime.now() + timedelta(minutes=minutes)
+            logger.warning(f"Gemini quota reached — AI check paused for {minutes} min: {resp.text[:300]}")
+            return None
+        if not resp.ok:
+            logger.warning(f"Gemini error {resp.status_code}: {resp.text[:300]}")
+            return None
+        verdict = json.loads(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
+    except Exception as e:
+        logger.warning(f"AI check failed for {listing.listing_id}: {e}")
+        return None
+
+    verdict["typ"] = typ
+    # The seller's fit in the title beats the AI's guess from photos
+    if verdict.get("fit") == "skinny":
+        title = listing.title.lower()
+        for word, fit in _TITLE_FITS:
+            if word in title:
+                verdict["fit"] = fit
+                break
+    if "y2k_score" in verdict:
+        verdict["y2k_score"] = max(0, min(10, int(verdict["y2k_score"])))
+    logger.info(f"AI check {listing.listing_id} ({typ}): {verdict}")
+    return verdict
+
+
+_FIT_POINTS = {"baggy": 10, "straight": 10, "bootcut": 10, "flared": 10, "slim": 5, "unbekannt": 6, "skinny": 0}
+
+
+# Overall jeans grade 0-10 from wash (y2k_score), fit and price. The wash
+# counts half but is scaled up, so a decent cut at a good price only needs a
+# slightly better wash for ~9/10, while a plain one stays below the minimum.
+def overall_score(verdict: dict, listing, search_config: dict) -> float:
+    wash = min(10.0, verdict.get("y2k_score", 0) * 1.6)
+    fit = _FIT_POINTS.get(verdict.get("fit", "unbekannt"), 6)
+    max_price = search_config.get("max_price") or 0
+    if max_price and listing.price is not None:
+        ratio = listing.price / max_price
+        price = max(0.0, min(10.0, 10 - max(0.0, ratio - 0.5) * 10))
+    else:
+        price = 7.0
+    return round(0.5 * wash + 0.35 * fit + 0.15 * price, 1)
+
+
+# Reason to not send the listing, or None.
+def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | None:
+    if not verdict:
+        return None
+    if verdict.get("studio_foto"):
+        return "KI: Reseller (Studio-Fotos)"
+    if verdict.get("getragen_titelbild"):
+        return "KI: Reseller (getragenes Titelbild)"
+    if verdict["typ"] == "jeans" and verdict.get("fit") == "skinny":
+        return "KI: Skinny-Jeans"
+    min_total = (settings or {}).get("min_gesamt", 7.5)
+    if verdict["typ"] == "jeans" and verdict.get("gesamt") is not None and verdict["gesamt"] < min_total:
+        return (f"KI: Gesamt {verdict['gesamt']:g}/10 unter Minimum {min_total:g} "
+                f"(Waschung {verdict.get('y2k_score')}/10, Fit {verdict.get('fit')})")
+    if verdict["typ"] == "jeans" and verdict.get("zu_kaputt"):
+        return "KI: Jeans zu kaputt"
+    if verdict["typ"] == "jeans" and verdict.get("farbe") == "andere":
+        return "KI: Farbe nicht blau/schwarz/grau/weiß"
+    if verdict["typ"] == "jacke" and verdict.get("erkennbar", True) \
+            and not verdict.get("fell_innen") and not verdict.get("fellkragen"):
+        return "KI: Jacke ohne Fell"
+    if verdict["typ"] == "hoodie" and not verdict.get("fell") and not verdict.get("guter_print"):
+        return "KI: Hoodie ohne Fell und ohne guten Print"
+    return None
+
+
+# Lines for the Telegram message.
+def format_lines(verdict: dict | None) -> list[str]:
+    if not verdict:
+        return []
+    if verdict["typ"] == "jeans":
+        score = verdict.get("y2k_score", 0)
+        wash = {"hell": "helle", "mittel": "mittlere", "dunkel": "dunkle"}.get(verdict.get("waschung"), "?")
+        tags = [f"{wash} Waschung"]
+        if verdict.get("honeycombs"):
+            tags.append("Honeycombs")
+        if verdict.get("distressed"):
+            tags.append("Distressed")
+        if verdict.get("kontrastnaehte"):
+            tags.append("Kontrastnähte")
+        if verdict.get("fit") and verdict["fit"] != "unbekannt":
+            tags.append(verdict["fit"].capitalize())
+        total = verdict.get("gesamt")
+        fire = " 🔥" if total is not None and total >= 9 else ""
+        head = f"Gesamt {total:g}/10{fire} · " if total is not None else ""
+        lines = [f"👖 {head}Waschung {score}/10 · {' · '.join(tags)}"]
+    elif verdict["typ"] == "hoodie":
+        tags = (["Fell/Teddy"] if verdict.get("fell") else []) + (["guter Print"] if verdict.get("guter_print") else [])
+        lines = [f"👕 {' · '.join(tags)}"]
+    else:
+        fur = []
+        if verdict.get("fell_innen"):
+            fur.append("Fell innen")
+        if verdict.get("fellkragen"):
+            fur.append("Fellkragen")
+        lines = [f"🧥 {' · '.join(fur)}" if fur else "🧥 ❓ Fell auf den Fotos nicht erkennbar"]
+    if verdict.get("kurz"):
+        lines.append(f"🤖 {verdict['kurz']}")
+    return lines
