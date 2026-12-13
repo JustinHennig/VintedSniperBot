@@ -388,7 +388,7 @@ async function change(id, fn){ const old = byId(id), it = structuredClone(old); 
 
 // ---------- views ----------
 // ---- Fotos: upload -> concrete floor + AI texts -> Zentrale item (runs on this PC)
-let fotoJob = null, fotoState = null, fotoFiles = [];
+let fotoJob = null, fotoState = null, fotoFiles = [], fotoTarget = '';
 function fotosView(){
   let h = `<h2 class="sec">Neuer Artikel</h2>
   <p class="hint">Einfach alle Fotos reinziehen, inklusive Zettel mit den Maßen und Etikett-Fotos. Die KI liest Marke, Modell, Größe und Maße, schreibt Titel und Beschreibung im Listing-Format und legt die Fotos auf den Beton-Hintergrund. Der Zettel kommt nicht in die Bilder. Danach kannst du alles in der Zentrale kopieren oder bei Bedarf korrigieren.</p>
@@ -398,6 +398,9 @@ function fotosView(){
       <b>Fotos oder ZIP hierher ziehen</b><br><span class="hint">oder klicken zum Auswählen</span>
       <div class="hint" id="fotoCount">${fotoCountText()}</div></div>
     <input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)" style="display:none">
+    <div class="flex" style="margin-top:10px"><label class="hint" for="fotoItem">Für</label>
+      <select id="fotoItem" onchange="fotoSetTarget(this.value)" style="flex:1"><option value="">einen neuen Artikel</option>
+      ${items.filter(i => !i.sold && !(i.pics && i.pics.length)).map(i => `<option value="${esc(i.id)}" ${fotoTarget === i.id ? 'selected' : ''}>${esc(i.name)}${i.status === 'gekauft' ? ' (gekauft, Fund vom Bot)' : ''}</option>`).join('')}</select></div>
     <div style="margin-top:10px"><button class="pri" onclick="fotoStart(this)" ${fotoState && fotoState.state !== 'fertig' && fotoState.state !== 'fehler' ? 'disabled' : ''}>Artikel erstellen</button></div>
   </div>`;
   if (fotoState) {
@@ -411,12 +414,14 @@ function fotosView(){
   return h;
 }
 const FOTO_OK = /\.(jpe?g|png|webp|heic|zip)$/i;
-function fotoCountText(){ return fotoFiles.length ? `${fotoFiles.length} Datei(en): ${fotoFiles.map(f => esc(f.name)).join(', ')} <a href="#" onclick="event.stopPropagation();fotoFiles=[];render();return false">leeren</a>` : ''; }
+function fotoCountText(){ return fotoFiles.length ? `${fotoFiles.length} Datei(en): ${fotoFiles.map(f => esc(f.name)).join(', ')} <a href="#" onclick="event.stopPropagation();fotoClear();return false">leeren</a>` : ''; }
 function fotoAdd(list){
   const add = [...list].filter(f => FOTO_OK.test(f.name)).sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
   if (!add.length) { toast('Nur Fotos (JPG, PNG, HEIC) oder eine ZIP'); return; }
   fotoFiles = fotoFiles.concat(add); document.getElementById('fotoCount').innerHTML = fotoCountText();
 }
+window.fotoSetTarget = id => { fotoTarget = id || ''; };
+window.fotoClear = () => { fotoFiles = []; render(); };
 window.fotoPick = el => { fotoAdd(el.files); el.value = ''; };
 window.fotoDrop = ev => { ev.preventDefault(); document.getElementById('fotoDrop').classList.remove('over'); fotoAdd(ev.dataTransfer.files); };
 // a file dropped next to the drop zone must not open it in the window
@@ -425,10 +430,11 @@ window.fotoStart = async btn => {
   if (!fotoFiles.length) { toast('Erst Fotos wählen'); return; }
   const fd = new FormData();
   fotoFiles.forEach(f => fd.append('fotos', f));
+  fd.append('item_id', fotoTarget || '');
   btn.disabled = true; btn.textContent = 'Lade hoch …';
   const r = await fetch('/api/fotos', {method:'POST', body: fd}); const j = await r.json();
   if (!r.ok) { toast(j.error || 'Fehler', 5000); btn.disabled = false; btn.textContent = 'Artikel erstellen'; return; }
-  fotoJob = j.job; fotoFiles = []; fotoState = {state:'wartet', text:'Startet …'}; render(); fotoPoll();
+  fotoJob = j.job; fotoFiles = []; fotoTarget = ''; fotoState = {state:'wartet', text:'Startet …'}; render(); fotoPoll();
 };
 async function fotoPoll(){
   if (!fotoJob) return;
@@ -764,6 +770,7 @@ function itemViewBase(it){
     <div><h2 style="margin:0">${esc(it.name)}</h2>
     <div class="hint">${esc(sizeShort(it))}${letterOf(it) ? ' · '+esc(letterOf(it)) : ''} · EK ${eur(it.ek)}${it.photos ? ' · Fotos: '+esc(it.photos) : ''}</div></div>
     <span class="right"></span>
+    ${!it.sold && !(it.pics && it.pics.length) ? `<button class="pri" onclick="fotoSetTarget('${id}');go('fotos')">📷 Fotos hinzufügen</button>` : ''}
     <button onclick="go('edit','${id}')">Alles bearbeiten</button>
     ${it.sold ? `<button onclick="unsell('${id}')">Verkauf rückgängig</button>` : `<button class="pri" onclick="sellForm('${id}')">Verkauft</button>`}
   </div>
