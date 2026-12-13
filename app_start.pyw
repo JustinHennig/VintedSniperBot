@@ -3,9 +3,10 @@
 # (Edge or Chrome in app mode, no browser bar). Used by the taskbar shortcut
 # created with deploy/windows/verknuepfung_erstellen.ps1.
 #
-# Auto-update: on every start it merges the newest app code from
-# origin/<UPDATE_BRANCH> into the current branch (own local changes stay; if
-# git refuses or the merge conflicts, it is undone and the old code runs).
+# Auto-update: on every start it merges the newest code from origin/main (the
+# same code the Raspberry Pi runs) into the current branch (own local changes
+# stay; if git refuses, the merge conflicts or selftest.py fails, it is undone
+# and the old code runs).
 # If something new came in, packages are updated when requirements changed and
 # a running bot server is restarted. Log: logs/app_update.log.
 
@@ -20,7 +21,7 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-UPDATE_BRANCH = "claude/project-thread-98uep6"
+UPDATE_BRANCH = "main"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
@@ -83,13 +84,20 @@ def _update() -> bool:
             _log("merge not possible, starting with the current code:\n" + (merge.stdout + merge.stderr)[-1500:])
             return False
         changed = _git("diff", "--name-only", before, "HEAD").stdout.split()
-        _log(f"updated {before[:7]} -> {_git('rev-parse', '--short', 'HEAD').stdout.strip()}: {len(changed)} files")
         if any(n in changed for n in ("requirements.txt", "requirements-app.txt")):
             python = Path(sys.executable).with_name("python.exe")
             pip = subprocess.run([str(python if python.exists() else sys.executable), "-m", "pip", "install", "-q",
                                   "-r", "requirements-app.txt"], cwd=ROOT, capture_output=True, text=True,
                                  timeout=1800, creationflags=NO_WINDOW)
             _log("pip install " + ("ok" if pip.returncode == 0 else "failed:\n" + pip.stderr[-1500:]))
+        # Same check the Pi runs before a restart (after pip, so new packages are there)
+        test = subprocess.run([sys.executable, "selftest.py"], cwd=ROOT, capture_output=True, text=True,
+                              errors="replace", timeout=300, creationflags=NO_WINDOW)
+        if test.returncode != 0:
+            _git("reset", "--keep", before)  # --keep: uncommitted local changes stay
+            _log("selftest failed, update undone:\n" + (test.stdout + test.stderr)[-1500:])
+            return False
+        _log(f"updated {before[:7]} -> {_git('rev-parse', '--short', 'HEAD').stdout.strip()}: {len(changed)} files")
         return True
     except (OSError, subprocess.SubprocessError) as e:
         _log(f"update skipped: {e}")

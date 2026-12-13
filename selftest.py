@@ -73,6 +73,12 @@ assert (item["title"], item["price"], item["brand"], item["size"], item["conditi
     ("Jean Diesel - taille L", 21.2, "Diesel", "L", 1, "https://www.vinted.de/items/9-jean"), item
 assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: louis · 5,0 (2 Bewertungen)", item["notes"]
 assert fliptrack.listing_from_message("Samba: Adidas Samba\n💶 4,00 €\n🏷️ Gut\nhttps://x")["price"] == 4.0
+# The AI analysis shows up in the message; its label line doesn't pass for the brand line
+_l = Listing("10", "Jeans", 10.0, "https://www.vinted.de/items/10", "", size="M")
+_l.analyse = {"gewinn_eur": 20.0, "wiederverkauf_eur": 35.0, "kosten_eur": 15.0, "modell": "Zavor",
+              "groesse_etikett": "W33", "zustand": "gut", "schnitt": "Bootcut", "stil_score": 8}
+_msg = format_listing_message(_l, "Diesel")
+assert "💰 Gewinn ca. 20,00 €" in _msg and fliptrack.listing_from_message(_msg)["brand"] == "", _msg
 assert fliptrack.parse_args(" 25 3") == (25.0, 3)
 assert fliptrack.parse_args(" 4,50") == (4.5, None)
 assert fliptrack.parse_args("") == (None, None)
