@@ -15,3 +15,9 @@ config.json
 data/auto_strenge.json
 data/gesperrte_verkaeufer.json
 data/schnell_verkauft_watch.json
+data/bewertungen.json
+data/gesendet.json
+data/zentrale/
+data/funde/
+data/fotojobs/
+data/app_fenster/

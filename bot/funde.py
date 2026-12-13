@@ -1,0 +1,156 @@
+# Finds of the sniper bot for the desktop app's "Funde" tab. Off unless
+# settings.funde_in_app is true (on the user's PC); the Raspberry Pi keeps the
+# plain Telegram behaviour. Telegram itself is not changed: with
+# settings.telegram_meldungen false, finds only go to the app.
+#
+# "In Zentrale" (button in the app) stores a find as a new Zentrale item
+# (purchase price incl. buyer protection + shipping, link, AI analysis).
+# Nothing here logs into Vinted or acts on a Vinted account.
+
+import json
+import logging
+import threading
+import time
+from collections import OrderedDict
+from datetime import date
+from pathlib import Path
+from typing import Callable
+
+from zentrale import store
+
+logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).parent.parent
+WORK_DIR = PROJECT_ROOT / "data" / "funde"
+LISTINGS_FILE = WORK_DIR / "gemerkte_inserate.json"
+MAX_REMEMBERED = 400
+
+_get_config: Callable[[], dict] = lambda: {}
+_listings: "OrderedDict[str, dict]" = OrderedDict()
+_listings_lock = threading.Lock()
+
+
+def init(get_config: Callable[[], dict]) -> None:
+    """Called once by server.py with a function returning the current config."""
+    global _get_config
+    _get_config = get_config
+    try:
+        data = json.loads(LISTINGS_FILE.read_text(encoding="utf-8"))
+        _listings.update(data)
+    except (OSError, ValueError):
+        pass
+
+
+def _settings() -> dict:
+    return (_get_config() or {}).get("settings", {}) or {}
+
+
+def is_enabled(settings: dict | None = None) -> bool:
+    return bool((settings if settings is not None else _settings()).get("funde_in_app"))
+
+
+# ---------------------------------------------------------------------------
+# Finds
+# ---------------------------------------------------------------------------
+
+def remember_listing(listing, settings: dict, search_name: str = "") -> None:
+    """Stores a find for the app's "Funde" tab."""
+    if not is_enabled(settings):
+        return
+    from bot.analyse import purchase_cost
+    from bot.notifier import format_listing_message
+    entry = {
+        "id": str(listing.listing_id), "suche": search_name,
+        "title": listing.title, "brand": listing.brand, "size": listing.size, "condition": listing.condition,
+        "price": listing.price, "kosten": purchase_cost(listing, settings), "url": listing.url,
+        "image": listing.image_url, "photos": (listing.photo_urls or [])[:8],
+        "text": format_listing_message(listing, search_name),
+        "analyse": getattr(listing, "analyse", None), "ki": listing.ki, "seen": time.time(),
+        "status": "neu",
+    }
+    with _listings_lock:
+        _listings[str(listing.listing_id)] = entry
+        while len(_listings) > MAX_REMEMBERED:
+            _listings.popitem(last=False)
+        _save_listings()
+
+
+def notify(tg_config: dict, listing, search_name: str, settings: dict) -> bool:
+    """Delivers a find: to the app's Funde tab (with settings.funde_in_app) and to
+    Telegram unless settings.telegram_meldungen is false. True if it reached
+    at least one of them."""
+    from bot.notifier import notify_new_listing
+    in_app = False
+    if is_enabled(settings):
+        try:
+            remember_listing(listing, settings, search_name)
+            in_app = True
+        except Exception:
+            logger.exception("Funde: storing find failed")
+    if settings.get("telegram_meldungen", True) is False and in_app:
+        return True
+    return notify_new_listing(tg_config, listing, search_name) or in_app
+
+
+def finds() -> list[dict]:
+    """Stored finds, newest first."""
+    with _listings_lock:
+        return [dict(v, id=k) for k, v in reversed(_listings.items())]
+
+
+def set_find_status(listing_id: str, status: str) -> bool:
+    with _listings_lock:
+        entry = _listings.get(listing_id)
+        if not entry:
+            return False
+        entry["status"] = status
+        _save_listings()
+    return True
+
+
+def add_find_to_zentrale(listing_id: str) -> str:
+    msg = _add_find(listing_id)
+    if msg.startswith("📥"):
+        set_find_status(listing_id, "zentrale")
+    return msg
+
+
+def _save_listings() -> None:
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = LISTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(_listings, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(LISTINGS_FILE)
+
+
+def _add_find(listing_id: str) -> str:
+    with _listings_lock:
+        entry = _listings.get(listing_id)
+    if not entry:
+        return "Dieses Inserat kenne ich nicht mehr (zu alt). Leg es bitte in der Zentrale von Hand an."
+    for item_id, item in store.snapshot()["items"].items():
+        if (item.get("quelle") or {}).get("url") == entry["url"]:
+            return f"Ist schon in der Zentrale: {item.get('name')}"
+    a = entry.get("analyse") or {}
+    brand = entry.get("brand") or ""
+    model = a.get("modell") or ""
+    name = " ".join(x for x in (brand, model) if x) or entry["title"][:40]
+    item_id = store.make_id(name)
+    item = {
+        "name": name, "brand": brand, "model": model, "type": "Jeans" if (entry.get("ki") or {}).get("typ") == "jeans" else "",
+        "size": a.get("groesse_etikett") or entry.get("size") or "", "cond": "", "condNote": ", ".join(a.get("maengel") or []),
+        "ek": entry.get("kosten") or entry.get("price") or 0, "created": date.today().isoformat(),
+        "platforms": {}, "sold": None, "pics": [], "titles": {}, "tags": "",
+        "quelle": {"url": entry["url"], "titel": entry["title"], "preis": entry.get("price"),
+                   "gekauft": date.today().isoformat()},
+        "analyse": a or None, "status": "gekauft",
+    }
+    store.set_doc("items", item_id, item)
+    lines = [f"📥 In der Zentrale als „{name}“ (EK {_eur(item['ek'])})."]
+    if a.get("wiederverkauf_eur"):
+        lines.append(f"Geschätzter Wiederverkauf ~{a['wiederverkauf_eur']:.0f} €.")
+    lines.append("Wenn das Teil da ist: Fotos im Tab „Fotos“ hochladen und diesen Artikel wählen.")
+    return "\n".join(lines)
+
+
+def _eur(v) -> str:
+    return f"{float(v):.2f} €".replace(".", ",")
