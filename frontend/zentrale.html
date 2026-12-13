@@ -393,6 +393,8 @@ async function change(id, fn){ const old = byId(id), it = structuredClone(old); 
 // ---- Fotos: upload -> concrete floor + AI texts -> Zentrale item (runs on this PC)
 let fotoJob = null, fotoState = null, fotoFiles = [], fotoTarget = '';
 function fotosView(){
+  const fotoTargets = items.filter(i => !i.sold && !(i.pics && i.pics.length));
+  if (fotoTarget && !fotoTargets.some(i => i.id === fotoTarget)) fotoTarget = '';
   let h = `<h2 class="sec">Neuer Artikel</h2>
   <p class="hint">Einfach alle Fotos reinziehen, inklusive Zettel mit den Maßen und Etikett-Fotos. Die KI liest Marke, Modell, Größe und Maße, schreibt Titel und Beschreibung im Listing-Format und legt die Fotos auf den Beton-Hintergrund. Der Zettel kommt nicht in die Bilder. Danach kannst du alles in der Zentrale kopieren oder bei Bedarf korrigieren.</p>
   <div class="panel" style="max-width:640px">
@@ -401,9 +403,9 @@ function fotosView(){
       <b>Fotos oder ZIP hierher ziehen</b><br><span class="hint">oder klicken zum Auswählen</span>
       <div class="hint" id="fotoCount">${fotoCountText()}</div></div>
     <input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)" style="display:none">
-    <div class="flex" style="margin-top:10px"><label class="hint" for="fotoItem">Für</label>
+    ${fotoTargets.length ? `<div class="flex" style="margin-top:10px"><label class="hint" for="fotoItem">Für</label>
       <select id="fotoItem" onchange="fotoSetTarget(this.value)" style="flex:1"><option value="">einen neuen Artikel</option>
-      ${items.filter(i => !i.sold && !(i.pics && i.pics.length)).map(i => `<option value="${esc(i.id)}" ${fotoTarget === i.id ? 'selected' : ''}>${esc(i.name)}${i.status === 'gekauft' ? ' (gekauft, Fund vom Bot)' : ''}</option>`).join('')}</select></div>
+      ${fotoTargets.map(i => `<option value="${esc(i.id)}" ${fotoTarget === i.id ? 'selected' : ''}>${esc(i.name)}${i.status === 'gekauft' ? ' (gekauft, Fund vom Bot)' : ''}</option>`).join('')}</select></div>` : ''}
     <div style="margin-top:10px"><button class="pri" onclick="fotoStart(this)" ${fotoState && fotoState.state !== 'fertig' && fotoState.state !== 'fehler' ? 'disabled' : ''}>Artikel erstellen</button></div>
   </div>`;
   if (fotoState) {
