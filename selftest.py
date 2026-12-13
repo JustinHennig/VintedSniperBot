@@ -48,6 +48,9 @@ html = f"<script>self.__next_f.push([1,{json.dumps(payload)}])</script>"
 listings = parse_catalog_html(html)
 assert [(l.listing_id, l.title, l.price) for l in listings] == [("7", "Diesel Jeans", 12.5)], listings
 assert parse_catalog_html("<html>Captcha</html>") is None
+# Escaped quotes and backslashes inside a payload chunk
+from bot.scraper import _rsc_payload
+assert _rsc_payload('self.__next_f.push([1,"a\\"b\\\\"])self.__next_f.push([1,"c"])') == 'a"b\\c'
 
 # AI item type: jackets made of denim get the jacket rules, coated jeans stay jeans
 from bot.bildcheck import item_type
