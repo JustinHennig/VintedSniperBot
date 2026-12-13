@@ -58,4 +58,20 @@ assert item_type({}, Listing("6", "Trench Coat", 20.0, "", "")) == "jacke"
 assert item_type({}, Listing("7", "Zip Sweatjacke", 20.0, "", "")) == "hoodie"
 assert item_type({"name": "Diesel Jeans"}, Listing("8", "Diesel Jeansjacke", 20.0, "", "")) == "jeans"
 
+# FlipTrack: the item is read back from the listing notification the user replies to
+from bot import fliptrack
+from bot.notifier import format_listing_message
+msg = format_listing_message(Listing(
+    "9", "Jean Diesel - taille L", 15.0, "https://www.vinted.de/items/9-jean", "", total_price=16.45,
+    brand="Diesel", size="L", condition="Sehr gut", shipping_price=4.75, shipping_from=True,
+    seller_name="louis", seller_rating=5.0, seller_review_count=2, preferred=["diesel"]), "Diesel Jeans")
+item = fliptrack.listing_from_message(msg)
+assert (item["title"], item["price"], item["brand"], item["size"], item["condition"], item["url"]) == \
+    ("Jean Diesel - taille L", 21.2, "Diesel", "L", 1, "https://www.vinted.de/items/9-jean"), item
+assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: louis · 5,0 (2 Bewertungen)", item["notes"]
+assert fliptrack.listing_from_message("Samba: Adidas Samba\n💶 4,00 €\n🏷️ Gut\nhttps://x")["price"] == 4.0
+assert fliptrack.parse_args(" 25 3") == (25.0, 3)
+assert fliptrack.parse_args(" 4,50") == (4.5, None)
+assert fliptrack.parse_args("") == (None, None)
+
 print("selftest OK")

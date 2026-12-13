@@ -28,6 +28,7 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 | `bot/main.py` | Config laden/mergen, `seen_listings` verwalten, `check_search` / `run_all_searches` (ThreadPool) |
 | `bot/scraper.py` | Vinted abrufen und parsen, Suche aus Vinted-Link bauen (`search_from_url`), Filter (`is_good_deal`, `check_item_details`) |
 | `bot/notifier.py` | Telegram Bot API: Nachrichten/Fotos senden, pausierte Chats |
+| `bot/fliptrack.py` | Antwort „fliptrack“ auf eine Meldung: Artikel aus dem Meldungstext lesen und in FlipTrack (Supabase, Kategorie Kleidung) anlegen |
 | `bot/feedback.py` | Vorschläge in `data/feedback.json` speichern und als GitHub-Issue anlegen (mit Nachholen bei Fehlern) |
 | `frontend/` | Statisches Dashboard (Vanilla JS, kein Build-Schritt) |
 | `deploy/` | systemd-Units und Auto-Updater für den Pi (Pfade/User sind fest auf den Pi eingestellt) |
@@ -35,7 +36,7 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 ## Konfiguration und Secrets
 
 - `config.json` ist **gitignored**, wird beim ersten Start aus `config.example.json` erzeugt und vom Bot selbst geändert (Dashboard, Telegram-Befehle). Neue Einstellungen deshalb immer mit Default per `.get(...)` lesen und in `config.example.json` + README dokumentieren.
-- Secrets (`bot_token`, `chat_id`, GitHub-Token unter `github`) gehören **nur** in `credentials.json` (gitignored). Den `github`-Block liest `bot/feedback.py` direkt aus der Datei, er wird nie in die Config gemerged. `load_config()` merged sie in die Config; beim Zurückschreiben entfernt `config_without_credentials()` sie wieder. Wer neuen Code schreibt, der die Config speichert, muss diesen Weg benutzen (`_update_config` in `server.py`), sonst landen Tokens in `config.json`.
+- Secrets (`bot_token`, `chat_id`, GitHub-Token unter `github`, FlipTrack-Login unter `fliptrack`) gehören **nur** in `credentials.json` (gitignored). Den `github`-Block liest `bot/feedback.py`, den `fliptrack`-Block `bot/fliptrack.py` direkt aus der Datei, sie werden nie in die Config gemerged. `load_config()` merged sie in die Config; beim Zurückschreiben entfernt `config_without_credentials()` sie wieder. Wer neuen Code schreibt, der die Config speichert, muss diesen Weg benutzen (`_update_config` in `server.py`), sonst landen Tokens in `config.json`.
 - Niemals echte Tokens, Chat-IDs oder API-Keys committen.
 
 ## Nebenläufigkeit
