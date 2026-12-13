@@ -32,8 +32,7 @@ from bot import fliptrack
 from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import configured_chat_ids, is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
-from bot import bewertung
-from bot import funde
+from bot import bewertung, chatlog, funde
 from zentrale.web import bp as zentrale_bp
 
 app = Flask(
@@ -740,6 +739,7 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
     reply_config = {"bot_token": token, "chat_id": [chat_id]}
     raw_text = (message.get("text") or "").strip()
     sender = message.get("from", {}).get("first_name") or chat_id
+    chatlog.add("ich", raw_text)  # copy for the desktop app (only when it is on)
 
     # A reply to a bot message is a suggestion, even if it reads like a command —
     # except "fliptrack", which saves the listing to FlipTrack

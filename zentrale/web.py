@@ -154,3 +154,12 @@ def api_fotos_status(job_id):
     from zentrale import fotojob
     job = fotojob.status(job_id)
     return (jsonify(job), 200) if job else (jsonify({"error": "unbekannt"}), 404)
+
+
+# Copy of the Telegram chat ("Telegram" page of the app)
+@bp.route("/api/telegram")
+def api_telegram():
+    from bot import chatlog, funde
+    status = {f["id"]: f.get("status") for f in funde.finds()}
+    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in chatlog.messages()[-300:]]
+    return jsonify({"enabled": funde.is_enabled(), "messages": msgs})
