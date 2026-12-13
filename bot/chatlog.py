@@ -15,6 +15,7 @@ CHAT_FILE = funde.WORK_DIR / "telegram_chat.json"
 MAX_MESSAGES = 1000
 
 _lock = threading.Lock()
+_changed = threading.Condition(_lock)  # wakes the app's live stream on every new message
 _messages: list[dict] | None = None
 _counter = 0
 
@@ -57,6 +58,7 @@ def add(von: str, text: str = "", photo: str = "", find_id: str = "") -> None:
             tmp.replace(CHAT_FILE)
             global _mtime
             _mtime = CHAT_FILE.stat().st_mtime_ns
+            _changed.notify_all()
     except Exception:
         logger.exception("Chat log: storing message failed")
 
@@ -64,3 +66,13 @@ def add(von: str, text: str = "", photo: str = "", find_id: str = "") -> None:
 def messages(after: int = 0) -> list[dict]:
     with _lock:
         return [m for m in _load() if m.get("n", 0) > after]
+
+
+def wait_for_change(last: int, timeout: float = 25.0) -> int:
+    """Blocks until a message newer than `last` exists (or timeout). Returns the newest number."""
+    with _changed:
+        newest = lambda: (_load()[-1]["n"] if _load() else 0)
+        end = time.time() + timeout
+        while newest() == last and time.time() < end:
+            _changed.wait(1.0)  # woken at once by add(); the 1 s also catches writes from other processes
+        return newest()

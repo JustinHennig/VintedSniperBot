@@ -178,3 +178,26 @@ def api_app_beenden():
         abort(403)
     threading.Timer(0.5, lambda: os._exit(0)).start()
     return jsonify({"ok": True})
+
+
+# Live push for the "Telegram" page (Server-Sent Events): unlike timers, an open
+# stream is not slowed down by the browser when the app window is minimized.
+@bp.route("/api/telegram/stream")
+def api_telegram_stream():
+    from flask import Response, stream_with_context
+    from bot import chatlog
+
+    def events():
+        msgs = chatlog.messages()
+        last = msgs[-1]["n"] if msgs else 0
+        yield f"retry: 2000\ndata: {last}\n\n"
+        while True:
+            newest = chatlog.wait_for_change(last, timeout=20)
+            if newest == last:
+                yield ": ping\n\n"  # keeps the connection open
+            else:
+                last = newest
+                yield f"data: {last}\n\n"
+
+    return Response(stream_with_context(events()), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
