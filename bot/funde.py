@@ -75,6 +75,19 @@ def remember_listing(listing, settings: dict, search_name: str = "") -> None:
         _save_listings()
 
 
+def remember_entry(entry: dict) -> None:
+    """Stores a find that another bot instance (the Pi) sent, parsed from its
+    Telegram message (bot/tgkonto.py), so "In Zentrale" works for it too."""
+    with _listings_lock:
+        old = _listings.get(entry["id"])
+        if old:
+            entry = {**entry, "status": old.get("status", "neu")}
+        _listings[entry["id"]] = entry
+        while len(_listings) > MAX_REMEMBERED:
+            _listings.popitem(last=False)
+        _save_listings()
+
+
 def notify(tg_config: dict, listing, search_name: str, settings: dict) -> bool:
     """Delivers a find: to the app's Funde tab (with settings.funde_in_app) and to
     Telegram unless settings.telegram_meldungen is false. True if it reached
@@ -136,7 +149,7 @@ def _add_find(listing_id: str) -> str:
     a = entry.get("analyse") or {}
     brand = entry.get("brand") or ""
     model = a.get("modell") or ""
-    name = " ".join(x for x in (brand, model) if x) or entry["title"][:40]
+    name = (" ".join(x for x in (brand, model) if x) if model else entry["title"][:40]) or brand or "Fund"
     item_id = store.make_id(name)
     item = {
         "name": name, "brand": brand, "model": model, "type": "Jeans" if (entry.get("ki") or {}).get("typ") == "jeans" else "",

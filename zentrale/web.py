@@ -159,14 +159,62 @@ def api_fotos_status(job_id):
 # Copy of the Telegram chat ("Telegram" page of the app)
 @bp.route("/api/telegram")
 def api_telegram():
-    from bot import chatlog, funde
-    msgs_all = chatlog.messages()
-    last = msgs_all[-1]["n"] if msgs_all else 0
+    from bot import chatlog, funde, tgkonto
+    last = chatlog.revision()
+    extern = chatlog.is_external()
+    head = {"enabled": extern or funde.is_enabled(), "last": last,
+            "konto": tgkonto.status() if extern else None}
     if request.args.get("since") == str(last):  # nothing new: answer cheaply (polled every second)
-        return jsonify({"enabled": funde.is_enabled(), "last": last, "unchanged": True})
+        return jsonify(dict(head, unchanged=True))
     status = {f["id"]: f.get("status") for f in funde.finds()}
-    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in msgs_all[-300:]]
-    return jsonify({"enabled": funde.is_enabled(), "last": last, "messages": msgs})
+    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in chatlog.messages()[-300:]]
+    return jsonify(dict(head, messages=msgs))
+
+
+# Nur-App mode (bot/tgkonto.py): login, photos, sending, inline buttons
+@bp.route("/api/telegram/login", methods=["POST"])
+def api_telegram_login():
+    from bot import tgkonto
+    data = request.get_json(silent=True) or {}
+    if data.get("schritt") not in ("nummer", "code", "passwort"):
+        return jsonify({"error": "schritt?"}), 400
+    return jsonify(tgkonto.login(data["schritt"], str(data.get("wert") or "")))
+
+
+@bp.route("/api/telegram/foto/<int:msg_id>")
+def api_telegram_foto(msg_id: int):
+    from flask import send_file
+    from bot import tgkonto
+    path = tgkonto.photo(msg_id)
+    if not path:
+        abort(404)
+    resp = send_file(path, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "private, max-age=604800"
+    return resp
+
+
+@bp.route("/api/telegram/senden", methods=["POST"])
+def api_telegram_senden():
+    from bot import tgkonto
+    text = str((request.get_json(silent=True) or {}).get("text") or "").strip()
+    if not text:
+        return jsonify({"ok": False}), 400
+    try:
+        tgkonto.send(text[:4000])
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 502
+    return jsonify({"ok": True})
+
+
+@bp.route("/api/telegram/klick", methods=["POST"])
+def api_telegram_klick():
+    from bot import tgkonto
+    data = request.get_json(silent=True) or {}
+    try:
+        answer = tgkonto.press(int(data["key"]), int(data["i"]), int(data["j"]))
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 502
+    return jsonify({"ok": True, "antwort": answer})
 
 
 # Used by app_start.pyw to restart the server after an update (only from this PC)
@@ -188,8 +236,7 @@ def api_telegram_stream():
     from bot import chatlog
 
     def events():
-        msgs = chatlog.messages()
-        last = msgs[-1]["n"] if msgs else 0
+        last = chatlog.revision()
         yield f"retry: 2000\ndata: {last}\n\n"
         while True:
             newest = chatlog.wait_for_change(last, timeout=20)

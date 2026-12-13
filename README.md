@@ -170,6 +170,14 @@ Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskl
 | `versand_schaetzung_eur` | Versand für die Gewinnrechnung, wenn das Inserat keinen zeigt (Standard 4,50) |
 | `freistell_modell` | `birefnet-general` (beste Kanten, braucht kurz ~8 GB RAM) oder `isnet-general-use` (~1 GB, schwächer) |
 
+**Bot läuft auf einem anderen Gerät (Pi), die App auf dem PC („Nur-App“):** Auf https://my.telegram.org unter „API development tools“ eine App anlegen und in die `credentials.json` des PCs eintragen:
+
+```json
+"telegram_konto": {"api_id": 1234567, "api_hash": "…", "bot": "@BenutzernameDesBots"}
+```
+
+Dann meldet sich die App einmal mit deiner Telefonnummer und dem Login-Code von Telegram an (Seite „Telegram“) und zeigt deinen Chat mit diesem Bot 1:1: Fotos, Knöpfe, Bearbeitungen, Löschungen. Nachrichten aus dem Eingabefeld gehen als du an den Bot. Der PC sucht dann selbst nicht mehr und fragt Telegram nicht mit dem eigenen `bot_token` ab (sonst Streit mit dem Pi, HTTP 409). Die Anmeldung liegt in `data/tgkonto/` und darf den PC nicht verlassen.
+
 **credentials.json:** Chat, Listing-Texte und Analyse laufen über den vorhandenen `gemini`-Block (kostenloses Kontingent, keine Kosten). Optional `"chat_model"` im `gemini`-Block.
 
 **Die App hat 3 Seiten:** *Listing-Zentrale* (Artikel, Texte zum Kopieren, Statistik), *Telegram* (der Bot-Chat 1:1, Treffer mit „📥 In Zentrale“; EK inkl. Käuferschutz + Versand wird übernommen) und *Fotos* (Fotos inkl. Zettel hochladen → Beton-Hintergrund mit Perspektive und Licht wie im Original, nichts wird abgeschnitten; Zettel und Etikett werden gelesen, Titel/Hashtags geschrieben, alles landet in der Zentrale, ZIP zum Laden). Telegram bleibt reiner Sniper-Bot. Unten rechts „KI fragen“: Chat über Artikel, Preise und Verkäufe.
