@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import requests
+from bot import bewertung
 from bot.analyse import format_lines as analyse_lines
 from bot.bildcheck import format_lines as ki_lines
 from bot.scraper import Listing
@@ -197,8 +198,11 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     body = format_listing_message(listing, search_name)
 
     # Button "In Zentrale" (set by werkstatt.remember_listing when the Zentrale is on)
-    markup = getattr(listing, "zentrale_button", None)
-    extra = {"reply_markup": markup} if markup else {}
+    # plus the 👍/👎 row whose taps are saved as feedback (bot/bewertung.py)
+    rows = list((getattr(listing, "zentrale_button", None) or {}).get("inline_keyboard") or [])
+    rows.append(bewertung.buttons(listing.listing_id))
+    extra = {"reply_markup": {"inline_keyboard": rows}}
+    bewertung.remember_sent(listing, search_name)
 
     missing = recipients
     if listing.image_url:
