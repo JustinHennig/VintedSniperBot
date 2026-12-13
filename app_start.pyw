@@ -70,8 +70,9 @@ def _update() -> bool:
     if not shutil.which("git") or not (ROOT / ".git").exists():
         return False
     try:
-        if _git("fetch", "origin", UPDATE_BRANCH).returncode != 0:
-            _log("fetch failed (offline?), starting with the current code")
+        fetch = _git("fetch", "origin", UPDATE_BRANCH)
+        if fetch.returncode != 0:
+            _log("fetch failed, starting with the current code: " + (fetch.stderr or fetch.stdout).strip()[-800:])
             return False
         if _git("merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD").returncode == 0:
             return False  # nothing new
@@ -89,15 +90,29 @@ def _update() -> bool:
                                   "-r", "requirements-app.txt"], cwd=ROOT, capture_output=True, text=True,
                                  timeout=1800, creationflags=NO_WINDOW)
             _log("pip install " + ("ok" if pip.returncode == 0 else "failed:\n" + pip.stderr[-1500:]))
-        if "frontend/app.ico" in changed and os.name == "nt":  # new app icon: rebuild the shortcuts
-            subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File",
-                            str(ROOT / "deploy" / "windows" / "verknuepfung_erstellen.ps1")],
-                           cwd=ROOT, capture_output=True, timeout=60, creationflags=NO_WINDOW)
-            _log("shortcuts rebuilt with the new icon")
         return True
     except (OSError, subprocess.SubprocessError) as e:
         _log(f"update skipped: {e}")
         return False
+
+
+def _refresh_shortcut() -> None:
+    """Rebuilds the desktop/start menu shortcut when the app icon is newer than it
+    (also after a manual git pull)."""
+    if os.name != "nt":
+        return
+    try:
+        lnk = Path(os.path.expandvars(r"%APPDATA%")) / "Microsoft/Windows/Start Menu/Programs/Vinted Zentrale.lnk"
+        icon = ROOT / "frontend" / "app.ico"
+        if lnk.exists() and lnk.stat().st_mtime >= icon.stat().st_mtime:
+            return
+        subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File",
+                        str(ROOT / "deploy" / "windows" / "verknuepfung_erstellen.ps1")],
+                       cwd=ROOT, capture_output=True, timeout=60, creationflags=NO_WINDOW)
+        subprocess.run(["ie4uinit.exe", "-show"], capture_output=True, timeout=30, creationflags=NO_WINDOW)  # refresh icon cache
+        _log("shortcuts rebuilt with the current icon")
+    except (OSError, subprocess.SubprocessError) as e:
+        _log(f"shortcut refresh skipped: {e}")
 
 
 def _stop_server(port: int) -> None:
@@ -126,6 +141,7 @@ def main() -> None:
     port = _port()
     if _update() and _running(port):
         _stop_server(port)  # restart with the new code
+    _refresh_shortcut()
     if not _running(port):
         _start_server()
         for _ in range(60):

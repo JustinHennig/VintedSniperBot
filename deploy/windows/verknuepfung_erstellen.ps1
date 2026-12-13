@@ -16,5 +16,6 @@ foreach ($dir in @([Environment]::GetFolderPath("Desktop"), (Join-Path $env:APPD
     $lnk.IconLocation = "$root\frontend\app.ico"
     $lnk.Description = "Vinted Bot + Listing-Zentrale"
     $lnk.Save()
+    Write-Host "Verknuepfung erstellt: $dir\Vinted Zentrale.lnk"
 }
 Write-Host "Fertig. Desktop-Symbol 'Vinted Zentrale' rechts anklicken > An Taskleiste anheften."
