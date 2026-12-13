@@ -16,13 +16,15 @@
 import base64
 import json
 import logging
-import mimetypes
 import time
 from datetime import datetime, timedelta
+from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from threading import Lock
 
 import requests
+from PIL import Image, ImageOps
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,8 @@ API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:gener
 
 MAX_LISTING_PHOTOS = 3
 MAX_REFERENCE_PHOTOS = 16
+# Reference photos are shrunk to this size; the API works at low resolution anyway
+REFERENCE_MAX_SIDE = 768
 # Free tier allows only a few requests per minute: keep calls spaced out.
 MIN_SECONDS_BETWEEN_CALLS = 6
 # A search thread waits at most this long for its turn, then sends without check
@@ -49,11 +53,13 @@ _next_call = 0.0
 _paused_until: datetime | None = None
 
 # Item type from search name / query / listing title
-# "hoodie" comes first so a "Sweatjacke" or "Zip Hoodie" gets the hoodie rules.
+# "hoodie" comes first so a "Sweatjacke" or "Zip Hoodie" gets the hoodie rules,
+# "jacke" before "jeans" so a "Jeansjacke" or "Denim Jacket" gets the jacket rules.
+# "coat " with a space: "Coated Jeans" are jeans (item_type adds a trailing space).
 _TYPE_WORDS = {
     "hoodie": ("hoodie", "sweatjacke", "sweatshirt", "pullover", "zip hoodie", "kapuzenpulli"),
+    "jacke": ("jacke", "jacket", "parka", "bomber", "mantel", "coat ", "winterjacke"),
     "jeans": ("jeans", "jean", "hose", "denim", "pants", "baggy", "bootcut"),
-    "jacke": ("jacke", "jacket", "parka", "bomber", "mantel", "coat", "winterjacke"),
 }
 
 _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinted.
@@ -229,7 +235,7 @@ def item_type(search_config: dict, listing) -> str | None:
     if explicit is not None:
         return explicit if explicit in _SCHEMAS else None
     for text in (f"{search_config.get('name', '')} {search_config.get('query', '')}", listing.title):
-        words = text.lower()
+        words = text.lower() + " "
         for typ, keys in _TYPE_WORDS.items():
             if any(k in words for k in keys):
                 return typ
@@ -264,11 +270,20 @@ def _references(typ: str, n_item: int) -> tuple[list[dict], str]:
 
 
 def _image_parts(files: list[Path]) -> list[dict]:
-    parts = []
-    for p in files:
-        mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
-        parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(p.read_bytes()).decode()}})
-    return parts
+    return [{"inline_data": {"mime_type": "image/jpeg", "data": _shrunk_jpeg(p, p.stat().st_mtime)}}
+            for p in files]
+
+
+# Full-size reference photos added ~9 MB to every request: shrink once and keep
+# them in memory (mtime in the key, so a replaced photo is read again).
+@lru_cache(maxsize=128)
+def _shrunk_jpeg(path: Path, mtime: float) -> str:
+    with Image.open(path) as img:
+        small = ImageOps.exif_transpose(img).convert("RGB")
+    small.thumbnail((REFERENCE_MAX_SIDE, REFERENCE_MAX_SIDE))
+    buf = BytesIO()
+    small.save(buf, "JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode()
 
 
 def _photo_part(url: str) -> dict | None:
