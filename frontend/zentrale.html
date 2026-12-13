@@ -493,10 +493,13 @@ async function loadTelegram(){
   tgAnnounce(fresh);
   tgBadge();
   const last = tgMsgs.length ? tgMsgs[tgMsgs.length-1].n : 0;
-  if (view === 'telegram' && last !== tgLastN) { const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80; tgLastN = last; render(); if (atBottom) window.scrollTo(0, document.body.scrollHeight); }
+  if (view === 'telegram' && last !== tgLastN) { tgLastN = last; render(); tgScrollBottom(); }
 }
 // live push from the server (instant, also when the window is minimized); the 1 s polling is only a fallback
 try { const es = new EventSource('/api/telegram/stream'); es.onmessage = e => { if (+e.data !== tgFetchedN) loadTelegram(); }; } catch(e){}
+// chat always shows the newest message: scroll down after rendering and again when pictures finish loading
+function tgScrollBottom(){ window.scrollTo(0, document.body.scrollHeight); }
+document.addEventListener('load', e => { if (view === 'telegram' && e.target.tagName === 'IMG') tgScrollBottom(); }, true);
 document.addEventListener('visibilitychange', tgBadge); window.addEventListener('focus', tgBadge);
 setInterval(loadTelegram, 1000); setTimeout(loadTelegram, 300);
 function linkify(t){ return esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
@@ -530,7 +533,7 @@ window.openBot = () => {
 };
 window.closeBot = () => document.getElementById('botwin')?.remove();
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBot(); });
-window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, v === 'telegram' ? document.body.scrollHeight : 0); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
+window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, 0); if (v === 'telegram') tgScrollBottom(); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
 function render(){
   const app = document.getElementById('app');
   const page = view === 'telegram' ? 'telegram' : view === 'fotos' ? 'fotos' : 'zentrale';
