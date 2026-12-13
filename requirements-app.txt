@@ -1,0 +1,7 @@
+# Only for the "Werkstatt" (photo editing + listing AI) on a PC.
+# Not needed on the Raspberry Pi: pip install -r requirements-app.txt
+-r requirements.txt
+pillow>=10
+numpy>=1.26
+opencv-python-headless>=4.9
+rembg[cpu]>=2.0.60

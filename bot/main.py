@@ -15,7 +15,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 
-from bot import bildcheck
+from bot import analyse, bildcheck, funde
 from bot.notifier import (
     active_chat_ids,
     notify_new_listing,
@@ -722,6 +722,15 @@ def check_search(
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrter Verkäufer '{listing.seller_name}'")
             continue
 
+        # Reseller analysis (authenticity, tag, defects, style, photos, profit).
+        # Never drops a listing when it fails; only a too small profit does.
+        if not listing.hot and analyse.is_enabled(settings or {}):
+            listing.analyse = analyse.analyse_listing(listing, settings or {})
+            reason = analyse.reject_reason(listing.analyse, settings or {})
+            if reason:
+                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+                continue
+
         # Reserve the plain listing ID so a parallel search can't notify the same listing again
         with _seen_lock:
             if listing.listing_id in seen:
@@ -732,7 +741,8 @@ def check_search(
         listing.preferred = preferred_keywords(listing, search_config)
         logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
                     + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
-        if notify_new_listing(tg_config, listing, name):
+        # Telegram and/or the app's "Funde" tab (bot/funde.py)
+        if funde.notify(tg_config, listing, name, settings or {}):
             new_count += 1
             with _seen_lock:
                 _sent_times.append(time.time())

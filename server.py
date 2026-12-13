@@ -32,6 +32,8 @@ from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import configured_chat_ids, is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
 from bot import bewertung
+from bot import funde
+from zentrale.web import bp as zentrale_bp
 
 app = Flask(
     __name__,
@@ -39,6 +41,7 @@ app = Flask(
     static_folder="frontend",
     static_url_path="/static",
 )
+app.register_blueprint(zentrale_bp)  # Listing-Zentrale: /zentrale/ and /api/zentrale/...
 
 
 # The dashboard has no login, so at least no other website may trigger its
@@ -807,6 +810,7 @@ if __name__ == "__main__":
     logger = logging.getLogger("server")
     logger.info(f"Starting web server — open http://localhost:{port}")
 
+    funde.init(lambda: _config)
     threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
     # Suggestions whose GitHub issue couldn't be created before the restart
     threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()

@@ -29,7 +29,12 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 | `bot/scraper.py` | Vinted abrufen und parsen, Suche aus Vinted-Link bauen (`search_from_url`), Filter (`is_good_deal`, `check_item_details`) |
 | `bot/notifier.py` | Telegram Bot API: Nachrichten/Fotos senden, pausierte Chats |
 | `bot/feedback.py` | Vorschläge in `data/feedback.json` speichern und als GitHub-Issue anlegen (mit Nachholen bei Fehlern) |
-| `frontend/` | Statisches Dashboard (Vanilla JS, kein Build-Schritt) |
+| `bot/analyse.py` | 6-Punkte-KI-Analyse eines Treffers (Gemini, `settings.ki_analyse`, `min_gewinn_eur`) |
+| `bot/funde.py` | Treffer für den App-Tab „Funde“ merken, „In Zentrale“ übernehmen (`settings.funde_in_app`, `telegram_meldungen`) |
+| `fotos/pipeline.py` | Bildbearbeitung: Freistellen (rembg), Beton-Boden mit Perspektive/Licht, läuft im Kindprozess |
+| `zentrale/` | Listing-Zentrale: `store.py` (data/zentrale/zentrale.json), `web.py` (Flask), `ki.py` (Listing-Daten aus Fotos), `fotojob.py` (Tab „Fotos“: Upload → Bildbearbeitung), `chat.py` (KI-Chat über kostenloses Gemini) |
+| `app_start.pyw`, `deploy/windows/` | Desktop-Start mit Taskleisten-Verknüpfung (nur Windows-PC) |
+| `frontend/` | Statisches Dashboard (Vanilla JS, kein Build-Schritt); `zentrale.html` = Listing-Zentrale |
 | `deploy/` | systemd-Units und Auto-Updater für den Pi (Pfade/User sind fest auf den Pi eingestellt) |
 
 ## Konfiguration und Secrets
@@ -68,3 +73,4 @@ Vorher `credentials.json` mit einem eigenen Test-Bot anlegen (siehe README). `py
 - Code-Kommentare und Log-Meldungen auf Englisch; alles, was Nutzer sehen (Telegram-Antworten, Dashboard), auf Deutsch.
 - Commit-Messages auf Deutsch, kurz und beschreibend.
 - Abhängigkeiten minimal halten (aktuell nur `requests`, `flask`, `Pillow`) — der Bot läuft auf einem Raspberry Pi.
+- Schwere Pakete für die Bildbearbeitung (opencv, rembg) nur in `requirements-app.txt` und nur lazy importieren — der Pi installiert sie nicht.
