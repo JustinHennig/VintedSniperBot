@@ -646,6 +646,119 @@ def _keyword_pattern(kw: str) -> str:
     return left + re.escape(kw) + right
 
 
+# ---------------------------------------------------------------------------
+# White background (reseller product shots)
+# ---------------------------------------------------------------------------
+
+# Resellers and shops often post cut-out product shots on a pure white
+# background. Private sellers photograph on the floor, bed or a hanger, where
+# the picture edge is never a flat, almost pure white. So the cover photo's
+# outer border is checked: if nearly all of it is bright, colourless and
+# even, the listing counts as a reseller. Needs Pillow; without it (or if the
+# photo can't be loaded) the check is skipped and never drops a listing.
+_WHITE_MIN = 236        # each RGB channel at least this bright
+_WHITE_MAX_CHROMA = 14  # max(R,G,B) - min(R,G,B): no tinted (beige/grey-blue) walls
+_BORDER = 0.06          # width of the checked border, share of the image size
+
+
+def white_background_share(image_url: str) -> Optional[float]:
+    """Share (0-1) of the cover photo's border that is flat white, None if unknown."""
+    if not image_url:
+        return None
+    try:
+        from io import BytesIO
+        from PIL import Image
+    except ImportError:
+        logger.warning("Pillow not installed — white background check skipped")
+        return None
+    try:
+        r = _get_session().get(image_url, timeout=15)
+        r.raise_for_status()
+        img = Image.open(BytesIO(r.content)).convert("RGB")
+    except Exception as e:
+        logger.debug(f"White background check: photo not loadable ({e})")
+        return None
+
+    img.thumbnail((160, 160))
+    w, h = img.size
+    bw, bh = max(1, round(w * _BORDER)), max(1, round(h * _BORDER))
+    px = img.load()
+    total = white = 0
+    for y in range(h):
+        for x in range(w):
+            if bw <= x < w - bw and bh <= y < h - bh:
+                continue
+            red, green, blue = px[x, y]
+            total += 1
+            if min(red, green, blue) >= _WHITE_MIN and max(red, green, blue) - min(red, green, blue) <= _WHITE_MAX_CHROMA:
+                white += 1
+    return white / total if total else None
+
+
+# ---------------------------------------------------------------------------
+# Seller wardrobe (resellers list many items, often lots of the same brand)
+# ---------------------------------------------------------------------------
+
+_WARDROBE_CACHE_SECONDS = 6 * 3600
+_wardrobe_cache: dict[str, tuple[float, Optional[dict]]] = {}
+_wardrobe_lock = threading.Lock()
+
+
+def seller_wardrobe(seller_id: str) -> Optional[dict]:
+    """The seller's active listings: {"total": n, "brands": {brand_lower: count}}.
+
+    Brands are counted over the newest 96 listings. Cached per seller for 6 h,
+    so a seller with several new listings costs one request. None if unknown
+    (no seller id, request refused) - the caller must not drop the listing then.
+    """
+    if not seller_id:
+        return None
+    now = time.time()
+    with _wardrobe_lock:
+        cached = _wardrobe_cache.get(seller_id)
+        if cached and now - cached[0] < _WARDROBE_CACHE_SECONDS:
+            return cached[1]
+        if len(_wardrobe_cache) > 2000:
+            _wardrobe_cache.clear()
+
+    result = None
+    try:
+        data = json.loads(_http_get(
+            f"{BASE_URL}/api/v2/wardrobe/{seller_id}/items?page=1&per_page=96&order=newest_first", retries=1))
+        items = data.get("items") or []
+        total = (data.get("pagination") or {}).get("total_entries")
+        brands: dict[str, int] = {}
+        for item in items:
+            brand = (item.get("brand_title") or (item.get("brand_dto") or {}).get("title") or "").strip().lower()
+            if brand:
+                brands[brand] = brands.get(brand, 0) + 1
+        result = {"total": int(total) if total is not None else len(items), "brands": brands}
+    except (requests.RequestException, ValueError, TypeError, AttributeError) as e:
+        logger.info(f"Wardrobe of seller {seller_id} not available: {e}")
+
+    with _wardrobe_lock:
+        _wardrobe_cache[seller_id] = (now, result)
+    return result
+
+
+# Reason string if the seller's wardrobe looks like a reseller's, else None.
+def wardrobe_reseller_reason(listing: Listing, settings: dict) -> Optional[str]:
+    max_items = settings.get("seller_max_items", 40)
+    max_brand = settings.get("seller_max_same_brand", 5)
+    if not (max_items or max_brand):
+        return None
+    wardrobe = seller_wardrobe(listing.seller_id)
+    if not wardrobe:
+        return None
+    if max_items and wardrobe["total"] >= max_items:
+        return f"Reseller ({wardrobe['total']} Artikel im Kleiderschrank)"
+    brand = listing.brand.strip().lower()
+    count = wardrobe["brands"].get(brand, 0) if brand else 0
+    if max_brand and count >= max_brand:
+        return f"Reseller ({count}x {listing.brand} im Kleiderschrank)"
+    return None
+
+
 # Cleans a configured keyword list: strips whitespace and drops empty entries
 # (an empty keyword would match everything — or crash the pattern builder).
 def _keywords(values) -> list[str]:
