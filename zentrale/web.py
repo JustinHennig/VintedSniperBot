@@ -109,20 +109,48 @@ def api_chat_reset():
 # Finds of the bot (same as the Telegram messages) for the app's "Funde" tab
 @bp.route("/api/funde")
 def api_funde():
-    from bot import werkstatt
-    return jsonify({"enabled": werkstatt.is_enabled(), "funde": werkstatt.finds()})
+    from bot import funde
+    return jsonify({"enabled": funde.is_enabled(), "funde": funde.finds()})
 
 
 @bp.route("/api/funde/<listing_id>/zentrale", methods=["POST"])
 def api_fund_zentrale(listing_id: str):
-    from bot import werkstatt
-    return jsonify({"message": werkstatt.add_find_to_zentrale(listing_id)})
+    from bot import funde
+    return jsonify({"message": funde.add_find_to_zentrale(listing_id)})
 
 
 @bp.route("/api/funde/<listing_id>/status", methods=["POST"])
 def api_fund_status(listing_id: str):
-    from bot import werkstatt
+    from bot import funde
     status = (request.get_json(silent=True) or {}).get("status")
     if status not in ("neu", "gesehen", "ausgeblendet", "zentrale"):
         return jsonify({"ok": False}), 400
-    return jsonify({"ok": werkstatt.set_find_status(listing_id, status)})
+    return jsonify({"ok": funde.set_find_status(listing_id, status)})
+
+
+# Photo editing ("Fotos" tab): upload -> background job -> Zentrale item
+@bp.route("/api/fotos", methods=["POST"])
+def api_fotos_start():
+    from zentrale import fotojob
+    files = request.files.getlist("fotos")
+    job_id, paths = fotojob.save_uploads(files)
+    if not paths:
+        return jsonify({"error": "Keine Fotos gefunden (JPG, PNG, HEIC oder eine ZIP)."}), 400
+    item_id = (request.form.get("item_id") or "").strip()
+    if item_id and not store.ID_RE.match(item_id):
+        item_id = ""
+    model = ""
+    try:
+        from bot.main import load_config
+        model = (load_config().get("settings") or {}).get("freistell_modell") or ""
+    except Exception:
+        pass
+    fotojob.start(job_id, paths, (request.form.get("name") or "").strip()[:80], item_id, model)
+    return jsonify({"job": job_id, "count": len(paths)})
+
+
+@bp.route("/api/fotos/<job_id>")
+def api_fotos_status(job_id):
+    from zentrale import fotojob
+    job = fotojob.status(job_id)
+    return (jsonify(job), 200) if job else (jsonify({"error": "unbekannt"}), 404)

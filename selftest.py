@@ -49,4 +49,13 @@ listings = parse_catalog_html(html)
 assert [(l.listing_id, l.title, l.price) for l in listings] == [("7", "Diesel Jeans", 12.5)], listings
 assert parse_catalog_html("<html>Captcha</html>") is None
 
+# AI item type: jackets made of denim get the jacket rules, coated jeans stay jeans
+from bot.bildcheck import item_type
+assert item_type({}, Listing("3", "Levi's Jeansjacke", 20.0, "", "")) == "jacke"
+assert item_type({}, Listing("4", "Vintage Denim Jacket", 20.0, "", "")) == "jacke"
+assert item_type({}, Listing("5", "Coated Jeans schwarz", 20.0, "", "")) == "jeans"
+assert item_type({}, Listing("6", "Trench Coat", 20.0, "", "")) == "jacke"
+assert item_type({}, Listing("7", "Zip Sweatjacke", 20.0, "", "")) == "hoodie"
+assert item_type({"name": "Diesel Jeans"}, Listing("8", "Diesel Jeansjacke", 20.0, "", "")) == "jeans"
+
 print("selftest OK")

@@ -7,7 +7,6 @@ from pathlib import Path
 
 import requests
 from bot import bewertung
-from bot.analyse import format_lines as analyse_lines
 from bot.bildcheck import format_lines as ki_lines
 from bot.scraper import Listing
 
@@ -176,7 +175,6 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
         lines[0] = f"💸 {lines[0]}"
         lines.append("💸 Sehr günstig — ohne Regeln & KI geschickt")
     lines.extend(ki_lines(listing.ki))
-    lines.extend(analyse_lines(getattr(listing, "analyse", None)))
     if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
         lines[0] = f"🔥 {lines[0]}"
 
@@ -197,18 +195,13 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
-    # Button "In Zentrale" (set by werkstatt.remember_listing when the Zentrale is on)
-    # plus the 👍/👎 row whose taps are saved as feedback (bot/bewertung.py)
-    rows = list((getattr(listing, "zentrale_button", None) or {}).get("inline_keyboard") or [])
-    rows.append(bewertung.buttons(listing.listing_id))
-    extra = {"reply_markup": {"inline_keyboard": rows}}
+    # 👍/👎 row under each notification; taps are saved as feedback (bot/bewertung.py)
+    extra = {"reply_markup": {"inline_keyboard": [bewertung.buttons(listing.listing_id)]}}
     bewertung.remember_sent(listing, search_name)
 
     missing = recipients
     if listing.image_url:
-        # Photo captions are limited to 1024 characters: shorten the middle, keep the link
-        caption = body if len(body) <= 1024 else body[:1020 - len(listing.url)].rstrip() + "…\n" + listing.url
-        payload = {"photo": listing.image_url, "caption": caption, **extra}
+        payload = {"photo": listing.image_url, "caption": body[:1024], **extra}
         missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
         if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")

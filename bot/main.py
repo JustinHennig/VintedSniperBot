@@ -15,7 +15,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 
-from bot import analyse, bildcheck, werkstatt
+from bot import analyse, bildcheck, funde
 from bot.notifier import (
     active_chat_ids,
     notify_new_listing,
@@ -578,8 +578,8 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
     listing.preferred = preferred_keywords(listing, search_config)
     logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
                 + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
-    # Telegram and/or the app's "Funde" tab (bot/werkstatt.py)
-    if werkstatt.notify(tg_config, listing, name, settings or {}):
+    # Telegram and/or the app's "Funde" tab (bot/funde.py)
+    if funde.notify(tg_config, listing, name, settings or {}):
         with _seen_lock:
             _sent_times.append(time.time())
             # Saved right away, not only when the cycle is done: if the bot

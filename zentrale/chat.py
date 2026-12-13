@@ -163,7 +163,7 @@ def _t_statistik():
 
 def _t_funde(anzahl: int = 10):
     try:
-        data = json.loads((PROJECT_ROOT / "data" / "werkstatt" / "gemerkte_inserate.json").read_text(encoding="utf-8"))
+        data = json.loads((PROJECT_ROOT / "data" / "funde" / "gemerkte_inserate.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     return list(data.values())[-max(1, min(anzahl, 30)):]

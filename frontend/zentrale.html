@@ -117,6 +117,7 @@ h2.sec{font-size:17px;margin:0 0 4px}
   <h1>Listing-Zentrale</h1>
   <button onclick="go('list')">Übersicht</button>
   <button onclick="go('funde')">Funde <span id="fundBadge" class="badge b-on" style="display:none"></span></button>
+  <button onclick="go('fotos')">Fotos</button>
   <button onclick="go('stats')">Statistik</button>
   <button class="pri" onclick="go('edit')">+ Neuer Artikel</button>
   <a class="right" href="/">Bot-Dashboard ›</a>
@@ -366,8 +367,51 @@ async function loadFunde(){
   if (view === 'funde' && !(document.activeElement && document.activeElement.tagName === 'INPUT')) render();
 }
 setInterval(loadFunde, 15000); setTimeout(loadFunde, 300);
+// ---- Fotos: upload -> concrete floor + AI texts -> Zentrale item (runs on this PC)
+let fotoJob = null, fotoState = null, fotoFiles = [];
+function fotosView(){
+  const open = items.filter(i => !i.sold && !(i.pics && i.pics.length));
+  let h = `<h2 class="sec">Fotos bearbeiten</h2>
+  <p class="hint">Fotos in der Reihenfolge wählen, wie sie ins Inserat sollen (oder eine ZIP). Den Zettel mit den Maßen einfach mit reinlegen: die KI liest ihn und lässt ihn aus den Bildern weg.</p>
+  <div class="panel" style="max-width:640px">
+    <label>Fotos oder ZIP<br><input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)"></label>
+    <p class="hint" id="fotoCount">${fotoFiles.length ? fotoFiles.length + ' Datei(en) gewählt' : ''}</p>
+    <label>Name (z. B. Diesel Zavor)<br><input id="fotoName" placeholder="Marke Modell"></label>
+    <label>Oder zu vorhandenem Artikel ohne Fotos<br><select id="fotoItem"><option value="">– neuer Artikel –</option>
+      ${open.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select></label>
+    <div style="margin-top:10px"><button class="pri" onclick="fotoStart(this)" ${fotoState && fotoState.state !== 'fertig' && fotoState.state !== 'fehler' ? 'disabled' : ''}>Bearbeiten starten</button></div>
+  </div>`;
+  if (fotoState) {
+    const st = fotoState;
+    h += `<div class="panel" style="max-width:640px"><b>${st.state === 'fertig' ? '✅' : st.state === 'fehler' ? '❌' : '⏳'} ${esc(st.text || '')}</b>`;
+    if (st.hinweise && st.hinweise.length) h += '<ul>' + st.hinweise.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>';
+    if (st.state === 'fertig') h += `<div class="flex" style="flex-wrap:wrap;gap:6px;margin:8px 0">${(st.pics||[]).map(p => `<img src="/zentrale/${esc(p)}" style="width:110px;border-radius:6px">`).join('')}</div>
+      <button class="pri" onclick="go('item','${esc(st.item_id)}')">Zum Artikel (Texte kopieren)</button> <a href="/zentrale/zip/${esc(st.item_id)}">ZIP laden</a>`;
+    h += '</div>';
+  }
+  return h;
+}
+window.fotoPick = el => { fotoFiles = [...el.files]; document.getElementById('fotoCount').textContent = fotoFiles.length + ' Datei(en) gewählt'; };
+window.fotoStart = async btn => {
+  if (!fotoFiles.length) { toast('Erst Fotos wählen'); return; }
+  const fd = new FormData();
+  fotoFiles.forEach(f => fd.append('fotos', f));
+  fd.append('name', document.getElementById('fotoName').value);
+  fd.append('item_id', document.getElementById('fotoItem').value);
+  btn.disabled = true; btn.textContent = 'Lade hoch …';
+  const r = await fetch('/api/fotos', {method:'POST', body: fd}); const j = await r.json();
+  if (!r.ok) { toast(j.error || 'Fehler', 5000); btn.disabled = false; btn.textContent = 'Bearbeiten starten'; return; }
+  fotoJob = j.job; fotoFiles = []; fotoState = {state:'wartet', text:'Startet …'}; render(); fotoPoll();
+};
+async function fotoPoll(){
+  if (!fotoJob) return;
+  const r = await fetch('/api/fotos/' + fotoJob); if (!r.ok) return;
+  fotoState = await r.json();
+  if (fotoState.state === 'fertig' || fotoState.state === 'fehler') fotoJob = null; else setTimeout(fotoPoll, 3000);
+  if (view === 'fotos') render();
+}
 function fundeView(){
-  if (!fundeOn) return '<p class="center">Funde-Tab ist aus. In config.json unter settings "werkstatt": true setzen und den Bot neu starten.</p>';
+  if (!fundeOn) return '<p class="center">Funde-Tab ist aus. In config.json unter settings "funde_in_app": true setzen und den Bot neu starten.</p>';
   const list = funde.filter(f => fundeAlle || f.status !== 'ausgeblendet');
   let h = `<div class="flex" style="margin-bottom:12px"><h2 class="sec" style="margin:0">Funde vom Bot</h2><span class="hint">${list.length} Angebote, neueste zuerst · aktualisiert sich selbst</span>
     <label class="right hint"><input type="checkbox" ${fundeAlle?'checked':''} onchange="fundeAlle=this.checked;render()"> ausgeblendete zeigen</label>
@@ -393,6 +437,7 @@ function render(){
   if (view === 'item') app.innerHTML = itemView(byId(current));
   else if (view === 'stats') app.innerHTML = statsView();
   else if (view === 'funde') app.innerHTML = fundeView();
+  else if (view === 'fotos') app.innerHTML = fotosView();
   else if (view === 'edit') { app.innerHTML = editView(current ? byId(current) : null); sizePreview(); }
   else app.innerHTML = listView();
 }
