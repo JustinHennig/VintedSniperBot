@@ -58,4 +58,12 @@ assert item_type({}, Listing("6", "Trench Coat", 20.0, "", "")) == "jacke"
 assert item_type({}, Listing("7", "Zip Sweatjacke", 20.0, "", "")) == "hoodie"
 assert item_type({"name": "Diesel Jeans"}, Listing("8", "Diesel Jeansjacke", 20.0, "", "")) == "jeans"
 
+
+# Wash minimum: plain jeans out, dark rinse / raw denim in a straight or bootcut fit in
+from bot.bildcheck import reject_reason
+_v = {"typ": "jeans", "y2k_score": 3, "fit": "straight"}
+assert reject_reason({**_v, "waschung": "hell"}, {"min_waschung": 5, "min_gesamt": 0})
+assert reject_reason({**_v, "waschung": "raw"}, {"min_waschung": 5, "min_gesamt": 0}) is None
+assert reject_reason({**_v, "waschung": "dunkel", "fit": "slim"}, {"min_waschung": 5, "min_gesamt": 0})
+
 print("selftest OK")
