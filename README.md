@@ -147,16 +147,16 @@ Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskl
 
 | Feld | Bedeutung |
 | --- | --- |
-| `werkstatt` | `true` = Telegram nimmt Fotos an („fertig <Name>“), Button „📥 In Zentrale“ unter Angeboten, „verkauft <Name> <Preis>“ |
+| `funde_in_app` | `true` = jeder Treffer erscheint auch im Tab „Funde“ der App (mit Knopf „📥 In Zentrale“) |
+| `telegram_meldungen` | `false` = Treffer nur noch in der App, nicht mehr in Telegram (nur zusammen mit `funde_in_app`) |
 | `ki_analyse` | `true` = jeder Treffer bekommt die 6-Punkte-Analyse (Echtheit, Etikett, Mängel, Schnitt/Waschung, schlechte Fotos, Gewinn). Braucht den Gemini-Schlüssel |
 | `min_gewinn_eur` | Treffer mit kleinerem geschätztem Gewinn werden nicht gemeldet (0 = aus) |
 | `versand_schaetzung_eur` | Versand für die Gewinnrechnung, wenn das Inserat keinen zeigt (Standard 4,50) |
-| `zentrale_url` | Link, den der Bot in Telegram schickt (Standard `http://localhost:<port>/zentrale/`) |
 | `freistell_modell` | `birefnet-general` (beste Kanten, braucht kurz ~8 GB RAM) oder `isnet-general-use` (~1 GB, schwächer) |
 
 **credentials.json:** Chat, Listing-Texte und Analyse laufen über den vorhandenen `gemini`-Block (kostenloses Kontingent, keine Kosten). Optional `"chat_model"` im `gemini`-Block.
 
-**Ablauf:** Fund in Telegram → „📥 In Zentrale“ (EK inkl. Käuferschutz + Versand wird übernommen) → Teil ist da: Fotos als *Datei* an den Bot schicken (inkl. Zettel mit Maßen), dann „fertig Diesel Zavor“ → der Bot legt die Fotos auf den Beton-Hintergrund (Perspektive und Licht wie im Original, nichts wird abgeschnitten), liest Zettel und Etikett, schreibt Titel/Hashtags, speichert alles in der Zentrale und schickt die ZIP zurück. Beschreibungen mit Kopier-Knopf stehen in der Zentrale. Verkauft: „verkauft zavor 31“ oder im Chat.
+**Ablauf:** Fund im Tab „Funde“ (oder Telegram) → „📥 In Zentrale“ (EK inkl. Käuferschutz + Versand wird übernommen) → Teil ist da: im Tab „Fotos“ die Fotos hochladen (inkl. Zettel mit Maßen) → die App legt sie auf den Beton-Hintergrund (Perspektive und Licht wie im Original, nichts wird abgeschnitten), liest Zettel und Etikett, schreibt Titel/Hashtags und speichert alles in der Zentrale (ZIP zum Laden). Telegram bleibt reiner Sniper-Bot, die Bildbearbeitung läuft nur in der App. Unten rechts „KI fragen“: Chat über Artikel, Preise und Verkäufe (kann Preise und Verkäufe direkt eintragen).
 
 Daten liegen in `data/zentrale/` (`zentrale.json`, `fotos/`, `thumbs/`, nicht in Git). Der Bot loggt sich nirgends ein, kauft nichts und postet nichts.
 

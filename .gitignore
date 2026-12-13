@@ -13,5 +13,6 @@ credentials.json
 config.json
 .venv/
 data/zentrale/
-data/werkstatt/
+data/funde/
+data/fotojobs/
 data/app_fenster/

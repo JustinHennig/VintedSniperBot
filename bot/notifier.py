@@ -6,7 +6,6 @@ import threading
 from pathlib import Path
 
 import requests
-from bot.analyse import format_lines as analyse_lines
 from bot.bildcheck import format_lines as ki_lines
 from bot.scraper import Listing
 
@@ -172,7 +171,6 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
         secs = f"{listing.age_hours * 3600:.0f} Sek." if listing.age_hours is not None else "der ersten Minute"
         lines.append(f"⚡ HOT: {listing.favourite_count} Likes nach {secs} — sofort geschickt, ohne Regeln & KI")
     lines.extend(ki_lines(listing.ki))
-    lines.extend(analyse_lines(getattr(listing, "analyse", None)))
     if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
         lines[0] = f"🔥 {lines[0]}"
 
@@ -193,15 +191,9 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
-    # Button "In Zentrale" (set by werkstatt.remember_listing when the Zentrale is on)
-    markup = getattr(listing, "zentrale_button", None)
-    extra = {"reply_markup": markup} if markup else {}
-
     missing = recipients
     if listing.image_url:
-        # Photo captions are limited to 1024 characters: shorten the middle, keep the link
-        caption = body if len(body) <= 1024 else body[:1020 - len(listing.url)].rstrip() + "…\n" + listing.url
-        payload = {"photo": listing.image_url, "caption": caption, **extra}
+        payload = {"photo": listing.image_url, "caption": body[:1024]}
         missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
         if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")
@@ -209,7 +201,7 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
             logger.warning(f"Photo send failed for {listing.listing_id} to {', '.join(missing)}, falling back to text")
 
     if missing:
-        text_failed = _send_each(token, "sendMessage", missing, {"text": body, **extra})
+        text_failed = _send_each(token, "sendMessage", missing, {"text": body})
         if len(text_failed) < len(missing):
             logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
         missing = text_failed

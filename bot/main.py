@@ -17,7 +17,7 @@ from threading import Lock
 
 import schedule
 
-from bot import analyse, bildcheck, werkstatt
+from bot import analyse, bildcheck, funde
 from bot.notifier import (
     active_chat_ids,
     notify_new_listing,
@@ -496,8 +496,8 @@ def check_search(
         listing.preferred = preferred_keywords(listing, search_config)
         logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
                     + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
-        # Telegram and/or the app's "Funde" tab (bot/werkstatt.py)
-        if werkstatt.notify(tg_config, listing, name, settings or {}):
+        # Telegram and/or the app's "Funde" tab (bot/funde.py)
+        if funde.notify(tg_config, listing, name, settings or {}):
             new_count += 1
             with _seen_lock:
                 _attempt_failures.pop(listing.listing_id, None)
