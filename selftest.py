@@ -80,6 +80,11 @@ _v = {"typ": "jeans", "y2k_score": 3, "fit": "straight"}
 assert reject_reason({**_v, "waschung": "hell"}, {"min_waschung": 5, "min_gesamt": 0})
 assert reject_reason({**_v, "waschung": "raw"}, {"min_waschung": 5, "min_gesamt": 0}) is None
 assert reject_reason({**_v, "waschung": "dunkel", "fit": "slim"}, {"min_waschung": 5, "min_gesamt": 0})
+# Wanted cuts: wash 4 is enough, slim still needs 5, 3 never (except dark straight)
+_r = {"min_waschung": 5, "min_waschung_gute_form": 4, "min_gesamt": 0}
+assert reject_reason({**_v, "waschung": "mittel", "fit": "flared", "y2k_score": 4}, _r) is None
+assert reject_reason({**_v, "waschung": "mittel", "fit": "slim", "y2k_score": 4}, _r)
+assert reject_reason({**_v, "waschung": "hell", "fit": "flared", "y2k_score": 3}, _r)
 
 # Reseller signs: follower discounts in any language, but not "100% Baumwolle"
 from bot.scraper import _parse_description, count_hashtags, has_follower_discount

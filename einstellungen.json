@@ -546,6 +546,7 @@
       "vintpull"
     ],
     "min_waschung": 5,
+    "min_waschung_gute_form": 4,
     "hot_stufen": [
       [
         3,
