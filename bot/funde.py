@@ -89,7 +89,8 @@ def notify(tg_config: dict, listing, search_name: str, settings: dict) -> bool:
             logger.exception("Funde: storing find failed")
     if settings.get("telegram_meldungen", True) is False and in_app:
         return True
-    return notify_new_listing(tg_config, listing, search_name) or in_app
+    # Not "or in_app": a Telegram outage must lead to a retry next cycle
+    return notify_new_listing(tg_config, listing, search_name)
 
 
 def finds() -> list[dict]:

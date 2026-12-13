@@ -67,7 +67,8 @@ _TYPE_WORDS = {
 _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinted.
 {refs}Beurteile die Hose im Inserat (Titel: "{title}", Marke: {brand}) anhand ihrer Fotos:
 - farbe: Grundfarbe der Hose: "blau" (alle Denim-Blautöne), "schwarz", "grau", "weiss" oder "andere" (z. B. rot, grün, gelb, pink, beige, braun)
-- waschung: "hell", "mittel" oder "dunkel"
+- waschung: "hell", "mittel", "dunkel" (dunkle Rinse, getragen/leicht ausgewaschen) oder "raw" (Raw Denim:
+  ungewaschen, steif, gleichmäßig tiefblau/indigo, oft Selvedge-Kante am Hosenbein)
 - y2k_score 0-10: wie sehr die Hose dem gesuchten Y2K-Stil entspricht. Hoch bei starken Waschungseffekten
   (Whiskers, Honeycombs in den Kniekehlen, Fading/Aufhellungen an Oberschenkeln, Crinkle-/Knitter-Waschung,
   Kontrast zwischen hellen und dunklen Stellen, Tinting/Dirty Wash), Distressing und auffälligen Details
@@ -152,7 +153,7 @@ _SCHEMAS = {
         "type": "OBJECT",
         "properties": {
             "farbe": {"type": "STRING", "enum": ["blau", "schwarz", "grau", "weiss", "andere"]},
-            "waschung": {"type": "STRING", "enum": ["hell", "mittel", "dunkel"]},
+            "waschung": {"type": "STRING", "enum": ["hell", "mittel", "dunkel", "raw"]},
             "y2k_score": {"type": "INTEGER"},
             "honeycombs": {"type": "BOOLEAN"},
             "distressed": {"type": "BOOLEAN"},
@@ -411,7 +412,10 @@ def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | N
         return "KI: Skinny-Jeans"
     # No visible wash (plain, uniform denim) is never sent — not even for good models
     min_wash = (settings or {}).get("min_waschung", 0)
-    if verdict["typ"] == "jeans" and min_wash and verdict.get("y2k_score") is not None \
+    # Dark rinse and raw denim in a straight/bootcut fit are wanted despite their
+    # low wash score (they sell fast); plain light/grey jeans still are not.
+    dark_straight = verdict.get("waschung") in ("dunkel", "raw") and verdict.get("fit") in ("straight", "bootcut")
+    if verdict["typ"] == "jeans" and min_wash and not dark_straight and verdict.get("y2k_score") is not None \
             and verdict["y2k_score"] < min_wash:
         return f"KI: keine/zu schlichte Waschung ({verdict['y2k_score']}/10, Minimum {min_wash})"
     min_total = (settings or {}).get("min_gesamt", 7.5)
@@ -436,8 +440,8 @@ def format_lines(verdict: dict | None) -> list[str]:
         return []
     if verdict["typ"] == "jeans":
         score = verdict.get("y2k_score", 0)
-        wash = {"hell": "helle", "mittel": "mittlere", "dunkel": "dunkle"}.get(verdict.get("waschung"), "?")
-        tags = [f"{wash} Waschung"]
+        wash = {"hell": "helle", "mittel": "mittlere", "dunkel": "dunkle"}.get(verdict.get("waschung"))
+        tags = [f"{wash} Waschung" if wash else "Raw Denim" if verdict.get("waschung") == "raw" else "? Waschung"]
         if verdict.get("honeycombs"):
             tags.append("Honeycombs")
         if verdict.get("distressed"):
