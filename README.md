@@ -119,6 +119,7 @@ python server.py
 | ------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------- |
 | `check_interval_minutes`  | Prüfintervall in Minuten (mindestens 1)                                                          | `2`                       |
 | `max_listing_age_hours`   | Nur Inserate melden, die höchstens so viele Stunden alt sind (0 = kein Limit)                    | `5`                       |
+| `ruhezeit`                | Keine Suchen in diesen Stunden, z. B. `[2, 7]` = 2:00 bis 6:59 (spart KI-Kontingent; `[]` = aus) | `[]`                      |
 | `max_workers`             | Parallele Such-Threads                                                                           | `3`                       |
 | `seen_listings_file`      | Pfad zur Datei mit bereits gesehenen IDs                                                         | `data/seen_listings.json` |
 | `log_file`                | Pfad zur Logdatei (wird bei 5 MB rotiert, 3 alte Dateien bleiben)                                | `logs/bot.log`            |

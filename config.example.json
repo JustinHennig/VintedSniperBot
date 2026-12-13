@@ -62,6 +62,7 @@
     "max_workers": 3,
     "check_interval_minutes": 1,
     "max_listing_age_hours": 5,
+    "ruhezeit": [],
     "ki_bildcheck": true,
     "ki_analyse": false,
     "min_gewinn_eur": 0,

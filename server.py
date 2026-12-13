@@ -19,6 +19,7 @@ from flask import Flask, jsonify, render_template, request
 from bot.main import (
     CONFIG_FILE,
     config_without_credentials,
+    in_quiet_hours,
     load_config,
     load_seen_listings,
     parse_interval,
@@ -83,6 +84,7 @@ def _bot_loop() -> None:
     logger = logging.getLogger("server")
     # try/finally: however the loop ends, the state must say "stopped" again —
     # otherwise "start" would answer "already running" for a dead loop.
+    was_quiet = False
     try:
         while not _stop_event.is_set():
             # Reload config before each cycle so price/keyword/search changes take effect without restart.
@@ -104,9 +106,17 @@ def _bot_loop() -> None:
             _next_run_at = 0.0
 
             cycle_start = time.time()
+            # No searches in the quiet hours. Listings from the night aren't sent
+            # afterwards: max_listing_age_hours drops them as too old.
+            quiet = in_quiet_hours(config_snapshot.get("settings", {}).get("ruhezeit"),
+                                   time.localtime().tm_hour)
+            if quiet != was_quiet:
+                logger.info("Quiet hours started — no searches" if quiet else "Quiet hours over — searching again")
+                was_quiet = quiet
             try:
-                with _cycle_lock:
-                    run_all_searches(config_snapshot, _seen, _stop_event)
+                if not quiet:
+                    with _cycle_lock:
+                        run_all_searches(config_snapshot, _seen, _stop_event)
             except Exception as exc:
                 logger.error(f"Unhandled error in bot loop: {exc}", exc_info=True)
 

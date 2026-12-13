@@ -139,5 +139,8 @@ _page = [Listing("1", "x", 15.0, "", "", brand="Diesel"), Listing("2", "y", 9.0,
          Listing("3", "z", 15.0, "", "", brand="Levi's")]
 assert [l.listing_id for l in _main._own_listings(_a, _page)] == ["2"]
 assert [l.listing_id for l in _main._own_listings(_b, _page)] == ["3"]
+assert _main.in_quiet_hours([2, 7], 2) and _main.in_quiet_hours([2, 7], 6) and not _main.in_quiet_hours([2, 7], 7)
+assert _main.in_quiet_hours([23, 6], 23) and _main.in_quiet_hours([23, 6], 0) and not _main.in_quiet_hours([23, 6], 12)
+assert not _main.in_quiet_hours([], 3)
 
 print("selftest OK")

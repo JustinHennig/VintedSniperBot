@@ -443,6 +443,15 @@ def _init_key(search_name: str) -> str:
     return search_name + _INIT_SUFFIX
 
 
+# settings.ruhezeit = [from, to] in full local hours, e.g. [2, 7]: no searches
+# from 2:00 to 6:59 (saves AI quota). Also works across midnight ([23, 6]).
+def in_quiet_hours(ruhezeit, hour: int) -> bool:
+    if not ruhezeit or len(ruhezeit) != 2:
+        return False
+    start, end = int(ruhezeit[0]), int(ruhezeit[1])
+    return start <= hour < end if start <= end else (hour >= start or hour < end)
+
+
 # Loads previously seen listing IDs from disk, pruning entries older than SEEN_MAX_AGE_DAYS.
 def load_seen_listings(path: str) -> set[str]:
     p = project_path(path)
