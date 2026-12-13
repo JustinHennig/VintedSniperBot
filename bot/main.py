@@ -149,6 +149,16 @@ def _check_quick_sales_bg(tg_config: dict) -> None:
         _quick_sale_running.release()
 
 
+# Logs why a listing was dropped and keeps the reason for its quick-sale note,
+# so a fast seller that the rules dropped shows which rule to loosen.
+def _skipped(listing, reason: str) -> None:
+    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+    with _seen_lock:
+        if listing.listing_id in _sale_watch:
+            _sale_watch[listing.listing_id]["grund"] = reason
+            _sale_watch_sync(save=True)
+
+
 def check_quick_sales(tg_config: dict) -> None:
     # Recipients who paused ("stop") get no quick-sale notes either
     tg_config = {**tg_config, "chat_id": active_chat_ids(tg_config)}
@@ -180,7 +190,10 @@ def check_quick_sales(tg_config: dict) -> None:
                 "🚫 NICHT MEHR KAUFBAR – nur zum Lernen\n"
                 "🟥🟥🟥🟥🟥🟥🟥🟥\n\n"
                 f"{w['title']}\n🏷️ {w['brand']} · 📏 {w['size']} · 💶 {price}\n"
-                f"🔎 {w['search']}\n{w['url']}")
+                f"🔎 {w['search']}\n"
+                + (f"🧐 Vorher aussortiert: {w['grund']}\n" if w.get("grund")
+                   else "✅ War vorher in deinem Chat\n" if w.get("gesendet") else "")
+                + w["url"])
             if not (w.get("image") and send_telegram_photo(tg_config, w["image"], text)):
                 send_telegram_message(tg_config, text)
         time.sleep(1)
@@ -634,12 +647,12 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
 
         reason = _detail_reject_reason(listing, search_config, settings or {}, max_age_hours)
         if reason:
-            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+            _skipped(listing, reason)
             return False
 
     # Sellers marked as resellers by the user never get through (any path)
     if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
-        logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrter Verkäufer '{listing.seller_name}'")
+        _skipped(listing, f"Gesperrter Verkäufer '{listing.seller_name}'")
         return False
 
     # Reseller analysis (authenticity, tag, defects, style, photos, profit).
@@ -648,7 +661,7 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         listing.analyse = analyse.analyse_listing(listing, settings or {})
         reason = analyse.reject_reason(listing.analyse, settings or {})
         if reason:
-            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+            _skipped(listing, reason)
             return False
 
     # Reserve the plain listing ID so a parallel search can't notify the same listing again
@@ -665,6 +678,9 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
     if funde.notify(tg_config, listing, name, settings or {}):
         with _seen_lock:
             _sent_times.append(time.time())
+            if listing.listing_id in _sale_watch:
+                _sale_watch[listing.listing_id]["gesendet"] = True
+                _sale_watch_sync(save=True)
             # Saved right away, not only when the cycle is done: if the bot
             # is stopped in between (e.g. restarted by the auto-updater),
             # the listing must not be sent a second time.
@@ -828,13 +844,13 @@ def check_search(
             # Blocked words (shorts, skinny …) still count for cheap listings
             kw = blocked_keyword_in(listing.title, search_config)
             if kw:
-                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrtes Keyword: '{kw}'")
+                _skipped(listing, f"Gesperrtes Keyword: '{kw}'")
                 continue
             logger.info(f"Cheap listing {listing.listing_id}: {listing.price}€ — reseller and AI rules skipped")
         else:
             good, reason = is_good_deal(listing, search_config)
             if not good:
-                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+                _skipped(listing, reason)
                 continue
 
         if stop_event.is_set():
