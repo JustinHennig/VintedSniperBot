@@ -120,4 +120,11 @@ assert _m["searches"] == [{"name": "A", "max_price": 12, "enabled": False}, {"na
 assert _m["settings"] == {"min_waschung": 5, "port": 1}
 assert _local_part(_m, _sh) == _lo
 
+# Seller names of shops/resellers; "vinted" in a private seller's name doesn't count
+from bot.scraper import SELLER_NAME_WORDS, reseller_name_word
+assert reseller_name_word("totorevint", SELLER_NAME_WORDS) == "vint"
+assert reseller_name_word("Friperie_Lea", SELLER_NAME_WORDS) == "frip"
+assert reseller_name_word("marie_vinted", SELLER_NAME_WORDS) is None
+assert reseller_name_word("louis12087557", SELLER_NAME_WORDS) is None
+
 print("selftest OK")

@@ -38,7 +38,8 @@ from bot.scraper import (
     has_search_criteria,
     is_good_deal,
     preferred_keywords,
-    wardrobe_reseller_reason,
+    reseller_name_word,
+    SELLER_NAME_WORDS,
     white_background_share,
 )
 
@@ -563,12 +564,10 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
                     return f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {min_wash})"
         return None
 
-    # Vintage shops: "vint" in the seller name ("vintage", "totorevint",
-    # "vintpull" …) plus many reviews
-    shop_reviews = settings.get("vintage_shop_min_reviews", 100)
-    if shop_reviews and "vint" in listing.seller_name.lower() \
-            and (listing.seller_review_count or 0) > shop_reviews:
-        return f"Reseller ('{listing.seller_name}', {listing.seller_review_count} Bewertungen)"
+    # Shops and resellers name themselves so: "vintagestore", "totorevint", "retro_finds" …
+    word = reseller_name_word(listing.seller_name, settings.get("verkaeufer_name_woerter", SELLER_NAME_WORDS))
+    if word:
+        return f"Reseller (Name '{listing.seller_name}' enthält '{word}')"
 
     # Resellers stuff title/description with hashtags and emojis. Many private
     # sellers use hashtags too, so they only count together with emojis.
@@ -582,8 +581,6 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
     max_emojis = settings.get("max_emojis", 5)
     if max_emojis and (n := count_emojis(listing)) >= max_emojis:
         return f"Reseller ({n} Emojis)"
-    if listing.frequent_uploader and settings.get("haeufige_uploads_filtern", False):
-        return "Reseller (Badge 'Häufige Uploads')"
     if has_follower_discount(listing):
         return "Reseller (Rabatt für Follower)"
 
@@ -593,14 +590,6 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
         share = white_background_share(listing.image_url)
         if share is not None and share >= min_white:
             return f"Reseller (weißer Hintergrund, {share:.0%} vom Rand)"
-
-    # Seller's wardrobe: many listings in total or many of the same brand.
-    # Only listings that passed everything above get here, and each
-    # seller is looked up at most every 6 h.
-    if not search_config.get("allow_business"):
-        reason = wardrobe_reseller_reason(listing, settings)
-        if reason:
-            return reason
 
     # AI photo check (Gemini). A failed check never drops the listing.
     typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None

@@ -546,7 +546,6 @@
     "max_emojis": 5,
     "hot_min_likes": 2,
     "hot_max_age_minutes": 1,
-    "vintage_shop_min_reviews": 100,
     "min_gesamt": 4,
     "always_send_below_eur": 5,
     "keywords_blocked_jeans": [
@@ -583,7 +582,6 @@
     "min_gesamt_untergrenze": 4,
     "min_gesamt_obergrenze": 9.5,
     "nur_artikelpreis": true,
-    "haeufige_uploads_filtern": false,
     "schnell_verkauft_minuten": 5,
     "verkaeufer_gesperrt": [
       "dema0",
