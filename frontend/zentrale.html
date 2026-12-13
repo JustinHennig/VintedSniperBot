@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vinted Zentrale</title>
-<link rel="icon" href="/static/app.ico?v=3" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">
-<link rel="icon" type="image/png" sizes="16x16" href="/static/app_16.png?v=3">
-<link rel="icon" type="image/png" sizes="32x32" href="/static/app_32.png?v=3">
-<link rel="icon" type="image/png" sizes="512x512" href="/static/app.png?v=3">
+<link rel="icon" href="/static/app.ico?v=4" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/app_192.png?v=4">
+<link rel="icon" type="image/png" sizes="512x512" href="/static/app_512.png?v=4">
+<link rel="apple-touch-icon" href="/static/app_192.png?v=4">
+<link rel="manifest" href="/static/app.webmanifest">
 <style>
 /* VOICE: plain working tool, calm and quick
    IDEA: a shop's stock book with one row per item
@@ -34,6 +35,10 @@ button.small{min-height:32px;padding:4px 10px;font-size:13px}
 .todo{background:var(--warnBg);border:1px solid var(--warn);border-radius:10px;padding:12px 16px;margin-bottom:14px}
 .todo h3{margin:0 0 8px;color:var(--warn);font-size:15px}
 .todo div{display:flex;gap:10px;align-items:center;padding:4px 0;flex-wrap:wrap}
+.todo.remind{background:var(--soft);border-color:var(--acc)}.todo.remind h3{color:var(--acc)}
+.views{display:flex;gap:8px;margin-top:8px}.views label{flex:0 0 110px}
+.buch td,.buch th{padding:6px 8px}.dac{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:4px 0 10px}.dac span{display:block;height:100%;background:var(--acc)}
+.hidelink{display:block;text-align:right;font-size:11px;color:var(--line);text-decoration:none;margin-top:30px}.hidelink:hover{color:var(--mute)}
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -126,6 +131,8 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .msg .txt a{color:inherit}
 .msg .time{font-size:11px;opacity:.6;text-align:right;padding:0 12px 6px}
 .msg .act{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}
+.msg .preis{margin:0 12px 10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:13px;display:flex;flex-direction:column;gap:6px}
+.msg .preis table{border-collapse:collapse}.msg .preis td{padding:2px 8px 2px 0}.msg .preis td:last-child{text-align:right}
 .msg .kb{display:flex;flex-direction:column;gap:4px;padding:0 8px 8px}.msg .kb div{display:flex;gap:4px}.msg .kb button,.msg .kb a{flex:1}
 .tgsend{position:sticky;bottom:0;display:flex;gap:6px;padding:10px 120px 10px 0;background:var(--bg)}.tgsend input{flex:1}
 .tglogin{max-width:420px;margin:30px auto;display:flex;flex-direction:column;gap:10px}.tglogin .err{color:var(--warn)}.tglogin .mute{color:var(--mute)}
@@ -224,6 +231,34 @@ let DL = null;
 let DB = null, items = [], settings = {reuploadDays:7}, loaded = false;
 let view = 'list', filter = 'aktiv', current = null;
 
+// ---------- search words ----------
+// Vinted search only finds words in title/description: the item type in the languages of all Vinted countries
+// (EN, DE, FR, NL, IT, ES, PL, PT, LT, CS, SK, HU, RO, HR, FI, DA, SV, EL). Plain tags (#jeans) go into the hashtags.
+const TYPE_WORDS = {
+  Jeans: {tags:['#jeans','#denim'], words:'jeans · denim · jean · broek · spijkerbroek · pantaloni · vaqueros · dżinsy · calças de ganga · džinsai · džíny · rifle · farmer · blugi · traperice · farkut · cowboybukser · jeansbyxor · τζιν'},
+  'Track Pants': {tags:['#jogger','#trackpants'], words:'jogger · joggers · track pants · trackpants · jogginghose · trainingshose · pantalon de jogging · survêtement · joggingbroek · trainingsbroek · pantaloni tuta · pantalón de chándal · dresy · calças de fato de treino · sportinės kelnės · tepláky · melegítőnadrág · pantaloni de trening · trenirka · verkkarit · joggingbukser · mjukisbyxor · φόρμα'},
+  Trousers: {tags:['#trousers','#pants'], words:'trousers · pants · hose · pantalon · broek · pantaloni · pantalón · spodnie · calças · kelnės · kalhoty · nohavice · nadrág · hlače · housut · bukser · byxor · παντελόνι'},
+  Shorts: {tags:['#shorts','#jorts'], words:'shorts · jorts · kurze hose · short · korte broek · pantaloncini · pantalón corto · szorty · calções · šortai · kraťasy · šortky · rövidnadrág · pantaloni scurți · kratke hlače · shortsit · σορτς'},
+  Sweatshirt: {tags:['#sweatshirt','#sweater'], words:'sweatshirt · sweater · crewneck · pullover · sweat · trui · felpa · sudadera · bluza · camisola · džemperis · mikina · pulóver · bluză · dukserica · collegepaita · trøje · tröja · φούτερ'},
+  Hoodie: {tags:['#hoodie','#sweatshirt'], words:'hoodie · hooded sweatshirt · kapuzenpullover · sweat à capuche · capuchon trui · felpa con cappuccio · sudadera con capucha · bluza z kapturem · camisola com capuz · džemperis su gobtuvu · mikina s kapucí · kapucnis pulóver · hanorac · dukserica s kapuljačom · huppari · hættetrøje · huvtröja · φούτερ με κουκούλα'},
+  Knit: {tags:['#knit','#jumper'], words:'knit · jumper · sweater · strickpullover · pullover · pull · gebreide trui · maglione · jersey de punto · sweter · camisola de malha · megztinis · svetr · sveter · kötött pulóver · pulover · džemper · neule · striktrøje · stickad tröja · πουλόβερ'},
+  Cardigan: {tags:['#cardigan','#knit'], words:'cardigan · strickjacke · gilet · vest · cardigan · chaqueta de punto · kardigan · casaco de malha · megztinis su užsegimu · kardigán · cardigan · kardigan · neuletakki · cardigan · kofta · ζακέτα'},
+  Jacket: {tags:['#jacket'], words:'jacket · jacke · veste · blouson · jas · giacca · chaqueta · kurtka · casaco · striukė · bunda · dzseki · geacă · jakna · takki · jakke · jacka · μπουφάν'},
+};
+function typeKey(it){
+  const t = it.type || 'Jeans', txt = [it.fit, it.name, it.model, it.extra].join(' ').toLowerCase();
+  if (t === 'Sweatshirt' && /hood|kapuz/.test(txt)) return 'Hoodie';
+  if (t === 'Knit' && /zip|cardigan|strickjacke/.test(txt)) return 'Cardigan';
+  return TYPE_WORDS[t] ? t : 'Jeans';
+}
+const searchWords = it => [...new Set(TYPE_WORDS[typeKey(it)].words.split(' · '))].join(' · ');
+// max 10 hashtags: plain type tags first, always #pashastyle #2000s, then the item's own tags
+function vTags(it){
+  const own = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => (t.startsWith('#') ? t : '#'+t).toLowerCase());
+  const must = [...TYPE_WORDS[typeKey(it)].tags, '#pashastyle', '#2000s'];
+  return [...new Set([...must, ...own])].filter(t => !/skinny/.test(t)).slice(0, 10);
+}
+
 // ---------- size ----------
 const TOPS = ['Sweatshirt','Knit','Jacket'];
 const isTop = it => TOPS.includes(it.type);
@@ -264,8 +299,9 @@ function body(it, pk){
     if (it.extra) V.push('ℹ️ ' + it.extra);
     if (it.orig) V.push('💯 100% Original');
     V.push('', '📦 Ships within 2 working days · 💬 Fast replies, offers welcome via DM');
-    const tags = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#'+t).slice(0,10);
-    if (tags.length) V.push('', tags.join(' '));
+    if (it.nr) V.push('Ref. ' + String(it.nr).padStart(3, '0'));
+    V.push('', '🔎 ' + searchWords(it));
+    V.push('', vTags(it).join(' '));
     return V.join('\n');
   }
   // plain text on the other platforms: emojis broke on eBay
@@ -278,8 +314,7 @@ function body(it, pk){
   P.push('');
   if (pk === 'vinted') {
     P.push('Ships within 2 working days. Fast replies, offers welcome via DM.');
-    const tags = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#'+t).slice(0,10);
-    if (tags.length) { P.push(''); P.push(tags.join(' ')); }
+    P.push('', searchWords(it), '', vTags(it).join(' '));
   } else if (pk === 'depop') {
     P.push('Ships within 2 working days. Fast replies, offers welcome via DM.');
     const own = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#'+t);
@@ -507,7 +542,10 @@ async function loadTelegram(){
 // live push from the server (instant, also when the window is minimized); the 1 s polling is only a fallback
 try { const es = new EventSource('/api/telegram/stream'); es.onmessage = e => { if (+e.data !== tgFetchedN) loadTelegram(); }; } catch(e){}
 // chat always shows the newest message: scroll down after rendering and again when pictures finish loading
-function tgScrollBottom(){ window.scrollTo(0, document.body.scrollHeight); }
+// only while the user is at the bottom: scrolling up to older messages must not be undone by new messages or lazy pictures
+let tgStick = true;
+function tgScrollBottom(force){ if (force) tgStick = true; if (tgStick) window.scrollTo(0, document.body.scrollHeight); }
+window.addEventListener('scroll', () => { if (view === 'telegram') tgStick = window.innerHeight + window.scrollY >= document.body.scrollHeight - 150; }, {passive: true});
 document.addEventListener('load', e => { if (view === 'telegram' && e.target.tagName === 'IMG') tgScrollBottom(); }, true);
 document.addEventListener('visibilitychange', tgBadge); window.addEventListener('focus', tgBadge);
 setInterval(loadTelegram, 1000); setTimeout(loadTelegram, 300);
@@ -541,7 +579,7 @@ window.tgSend = async () => {
   const r = await fetch('/api/telegram/senden', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
   const j = await r.json().catch(() => ({}));
   el.disabled = false;
-  if (j.ok) { el.value = ''; el.focus(); } else toast('Senden ging nicht: ' + (j.error || r.status), 5000);
+  if (j.ok) { el.value = ''; el.focus(); tgStick = true; } else toast('Senden ging nicht: ' + (j.error || r.status), 5000);
   tgLastN = -1; loadTelegram();
 };
 window.tgPress = async (key, i, j, btn) => {
@@ -573,13 +611,37 @@ function telegramView(){
     const img = tgImg(m.photo), url = (String(m.text).match(/https:\/\/www\.vinted\.[a-z.]+\/items\/[^\s]+/) || [])[0];
     let act = '';
     if (m.find) act = `<div class="act">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><button class="small pri">Auf Vinted öffnen</button></a>` : ''}
-      ${m.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(m.find)}',this)">📥 In Zentrale</button>`}</div>`;
+      ${m.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(m.find)}',this)">📥 In Zentrale</button>`}
+      ${!m.preischeck && !tgHot(m.text) ? `<button class="small" onclick="fundPreis('${esc(m.find)}',this)">💰 Lohnt sich das?</button>` : ''}</div>${tgPreisBox(m.preischeck)}`;
     h += `<div class="msg ${m.von === 'ich' ? 'ich' : ''}">${img ? `<a href="${esc(url || img)}" target="_blank" rel="noopener"><img src="${esc(img)}" loading="lazy" alt=""></a>` : ''}
       <div class="txt">${linkify(m.text)}</div>${tgKeyboard(m)}${act}<div class="time">${m.edit ? 'bearbeitet · ' : ''}${d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'})}</div></div>`;
   }
   if (tgKonto) h += `<div class="tgsend"><input id="tgSendIn" data-tg="1" placeholder="Nachricht an ${esc(tgKonto.bot || 'den Bot')} …" onkeydown="if(event.key==='Enter')tgSend()"><button class="pri" onclick="tgSend()">Senden</button></div>`;
   return h + '</div>';
 }
+function tgHot(t){ const first = String(t || '').trimStart().split('\n')[0]; return first.startsWith('⚡') || String(t || '').includes('HOT:'); }
+const eur2 = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? '?' : (+v).toFixed(2).replace('.', ',') + ' €';
+function tgPreisBox(p){
+  if (!p) return '';
+  const farbe = {kaufen:'b-on', verhandeln:'b-sold', lassen:'b-old'}[p.empfehlung] || '';
+  const zeit = {schnell:'schnell (unter 1 Woche)', mittel:'mittel (1–3 Wochen)', langsam:'langsam (länger)'}[p.verkaufszeit] || p.verkaufszeit;
+  const g = p.gewinn_eur;
+  return `<div class="preis"><div class="flex"><b>💰 Preischeck</b><span class="badge ${farbe}">${esc(String(p.empfehlung || '').toUpperCase())}</span></div>
+    <div>${esc(p.was || '')}</div>
+    <table><tr><td>Verkauf realistisch</td><td>${eur2(p.verkauf_von_eur)} – ${eur2(p.verkauf_bis_eur)}</td></tr>
+    <tr><td>Einkauf (inkl. Gebühr + Versand)</td><td>${eur2(p.kosten_eur)}</td></tr>
+    <tr><td>Gewinn ca.</td><td><b>${g === null || g === undefined ? '?' : eur2(g)}</b></td></tr>
+    <tr><td>Höchstens zahlen</td><td>${eur2(p.max_einkauf_eur)}</td></tr>
+    <tr><td>Angebot schicken</td><td>${eur2(p.angebot_eur)}</td></tr>
+    <tr><td>Verkauft sich</td><td>${esc(zeit || '')}</td></tr></table>
+    <div>${esc(p.begruendung || '')}</div>${(p.risiken || []).length ? `<div class="hint">⚠️ ${p.risiken.map(esc).join(' · ')}</div>` : ''}</div>`;
+}
+window.fundPreis = async (id, btn) => {
+  btn.disabled = true; btn.textContent = 'KI prüft …';
+  const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/preischeck', {method:'POST'}); const j = await r.json().catch(() => ({}));
+  if (!j.ok) { toast(j.error || 'Preischeck ging nicht', 6000); btn.disabled = false; btn.textContent = '💰 Lohnt sich das?'; return; }
+  tgForce = true; tgLastN = -1; loadTelegram();
+};
 window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); tgForce = true; tgLastN = -1; loadTelegram(); };
 // Bot dashboard opens inside the app (closing it never closes the app window)
 window.openBot = () => {
@@ -591,7 +653,7 @@ window.openBot = () => {
 };
 window.closeBot = () => document.getElementById('botwin')?.remove();
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBot(); });
-window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, 0); if (v === 'telegram') tgScrollBottom(); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
+window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, 0); if (v === 'telegram') tgScrollBottom(true); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
 function render(){
   const app = document.getElementById('app');
   const page = view === 'telegram' ? 'telegram' : view === 'fotos' ? 'fotos' : 'zentrale';
@@ -600,11 +662,106 @@ function render(){
   if (!loaded) return;
   if (view === 'item') app.innerHTML = itemView(byId(current));
   else if (view === 'stats') app.innerHTML = statsView();
+  else if (view === 'buchhaltung') app.innerHTML = buchView();
   else if (view === 'telegram') app.innerHTML = telegramView();
   else if (view === 'fotos') app.innerHTML = fotosView();
   else if (view === 'edit') { app.innerHTML = editView(current ? byId(current) : null); sizePreview(); }
   else app.innerHTML = listView();
 }
+const nrOf = it => it.nr ? '#' + String(it.nr).padStart(3, '0') : '';
+function addWorkdays(s, n){ const [y,m,d] = String(s).split('-').map(Number); const t = new Date(y,m-1,d); while (n > 0) { t.setDate(t.getDate()+1); if (t.getDay() % 6) n--; } return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); }
+function addDays(s, n){ const [y,m,d] = String(s).split('-').map(Number); const t = new Date(y,m-1,d+n); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); }
+const isBuy = it => !it.sold && (it.status === 'gekauft' || (it.kauf && it.kauf.status !== 'geprueft'));
+// ---------- reminders (only shown, never done automatically) ----------
+const firstOnline = (it,k) => plat(it,k).first || it.created || plat(it,k).since;
+function reminders(){
+  const r = [];
+  items.forEach(it => {
+    const id = it.id;
+    if (it.sold && it.sold.versand === 'offen') { const bis = addWorkdays(it.sold.date, 2), late = today() > bis;
+      r.push({it, typ:'versand', text:`verkauft am ${fmtDate(it.sold.date)} → ${late ? 'Versand überfällig, war bis' : 'versenden bis'} ${fmtDate(bis)}`}); }
+    if (isBuy(it)) { const k = it.kauf || {status:'gekauft'};
+      if (k.status === 'angekommen') { const bis = addDays(k.angekommen || today(), 2);
+        r.push({it, typ:'pruefen', text:`angekommen → bis ${fmtDate(bis)} prüfen (Nähte, Etikett, Mängel, Fake?). Danach kein Käuferschutz mehr`}); }
+      else if ((days(k.seit || it.created) ?? 0) >= 7) r.push({it, typ:'ankunft', text:`seit ${days(k.seit || it.created)} Tagen gekauft, noch nicht angekommen → Sendung prüfen`}); }
+  });
+  items.filter(i => !i.sold).forEach(it => activePl().forEach(k => {
+    const p = plat(it,k); if (p.status !== 'online') return;
+    const d = days(p.since) ?? 0, total = days(firstOnline(it,k)) ?? d;
+    if (d >= num(settings.reuploadDays || 7)) r.push({it, k, typ:'reupload', text:`seit ${d} Tagen online → neu hochladen`});
+    const stufe = total >= 21 ? 3 : total >= 14 ? 2 : total >= 7 ? 1 : 0, price = platPrice(it,k);
+    if (stufe && num(p.dropDone) < stufe) {
+      if (stufe === 3) r.push({it, k, typ:'fotos', stufe, text:`seit ${total} Tagen nicht verkauft → neue Fotos und Beschreibung`});
+      else if (price) { const neu = Math.max(num(it.min), Math.round(price * 0.9)); if (neu < price) r.push({it, k, typ:'preis', stufe, neu, text:`seit ${total} Tagen nicht verkauft → Preis von ${eur(price)} auf ${eur(neu)} senken`}); }
+    }
+    if (k === 'vinted' && p.closed === true) r.push({it, k, typ:'closed', text:'ist auf Vinted nicht mehr aktiv (verkauft oder gelöscht?) → hier eintragen'});
+    if (p.views !== undefined && p.views !== '' && d >= 2 && num(p.views) < 20 && p.viewsOk !== String(p.views))
+      r.push({it, k, typ:'views', text:`nur ${num(p.views)} Aufrufe nach ${d} Tagen → Titelbild tauschen oder neu hochladen`});
+  }));
+  return r;
+}
+function remindBox(){
+  const r = reminders();
+  if (!r.length) return `<div class="todo remind"><h3>Erinnerungen</h3><p class="hint" style="margin:0">Gerade ist nichts fällig. Hier erscheint es, wenn ein Artikel neu hochgeladen werden sollte, seit 7, 14 oder 21 Tagen nicht verkauft ist, wenig Aufrufe hat oder auf Vinted nicht mehr aktiv ist. Dafür muss der Artikel bei Vinted auf „online“ stehen.</p></div>`;
+  return `<div class="todo remind"><h3>Erinnerungen (${r.length})</h3>` + r.map(x => { const id = esc(x.it.id);
+    const btn = x.typ === 'reupload' ? `<button class="small pri" onclick="reupload('${id}','${x.k}')">↻ Neu hochgeladen</button>`
+      : x.typ === 'preis' ? `<button class="small pri" onclick="dropPrice('${id}','${x.k}',${x.neu},${x.stufe})">Auf ${eur(x.neu)} gesenkt</button><button class="small" onclick="dropDone('${id}','${x.k}',${x.stufe})">Lassen</button>`
+      : x.typ === 'versand' ? `<button class="small pri" onclick="go('item','${id}')">Versendet eintragen</button>`
+      : x.typ === 'pruefen' ? `<button class="small pri" onclick="setKauf('${id}','geprueft')">Geprüft, alles ok</button><button class="small" onclick="go('item','${id}')">Problem</button>`
+      : x.typ === 'ankunft' ? `<button class="small pri" onclick="setKauf('${id}','angekommen')">Ist angekommen</button>`
+      : x.typ === 'closed' ? `<button class="small pri" onclick="go('item','${id}')">Ansehen</button>`
+      : x.typ === 'fotos' ? `<button class="small" onclick="dropDone('${id}','${x.k}',${x.stufe})">Erledigt</button>`
+      : `<button class="small" onclick="setPlat('${id}','${x.k}','viewsOk','${esc(String(x.it.platforms[x.k].views))}')">Erledigt</button>`;
+    return `<div><a href="#" onclick="go('item','${id}');return false"><b>${esc(nrOf(x.it))} ${esc(x.it.name)}</b></a> <span>${esc(x.text)}</span> ${btn}</div>`; }).join('') +
+    `<p class="hint" style="margin:6px 0 0">Die App ändert nichts auf Vinted. Du machst es dort selbst und tippst dann hier auf den Knopf.</p></div>`;
+}
+window.dropPrice = (id, k, neu, stufe) => change(id, it => {
+  const f = {vinted:'priceVinted', ka:'priceKa', ebay:'priceEbay', depop:'priceDepop'}[k]; it[f] = neu;
+  it.platforms = it.platforms || {}; it.platforms[k] = {...plat(it,k), dropDone: stufe};
+}).then(() => toast('Preis gespeichert. Auf Vinted auch ändern.'));
+window.vintedStats = async (id, btn) => {
+  btn.disabled = true; btn.textContent = 'Hole …';
+  const r = await fetch('/api/zentrale/vinted-stats/' + encodeURIComponent(id), {method:'POST'}); const j = await r.json().catch(() => ({}));
+  btn.disabled = false; btn.textContent = '↻ Von Vinted holen';
+  toast(j.ok ? `Aufrufe ${j.views ?? '?'} · Favoriten ${j.favs ?? '?'}` : (j.error || 'Ging nicht'), 5000);
+};
+// once a day: refresh favourites/views of all online Vinted items that have a link (runs slowly in the background)
+function statsDaily(){ if (localStorage.getItem('statsDay') === today()) return; localStorage.setItem('statsDay', today()); fetch('/api/zentrale/vinted-stats', {method:'POST'}).catch(() => {}); }
+window.setKauf = (id, st) => change(id, it => {
+  it.kauf = {...(it.kauf || {seit: it.created || today()}), status: st};
+  if (st === 'angekommen') it.kauf.angekommen = today();
+  if (st === 'geprueft') { it.kauf.geprueft = today(); if (it.status === 'gekauft') it.status = 'lager'; }
+}).then(() => toast(st === 'angekommen' ? 'Angekommen. Bitte in 2 Tagen prüfen.' : st === 'geprueft' ? 'Geprüft, Artikel ist im Lager.' : 'Gespeichert'));
+window.setVersand = (id) => change(id, it => { it.sold = {...it.sold, versand: 'versendet', versendet: today(), sendung: (document.getElementById('v_nr')?.value || '').trim()}; }).then(() => toast('Als versendet gespeichert'));
+window.setField = (id, f, v) => change(id, it => { it[f] = v; });
+async function uploadBeleg(file){
+  const fd = new FormData(); fd.append('datei', file);
+  const r = await fetch('/api/zentrale/beleg', {method:'POST', body: fd}); const j = await r.json().catch(() => ({}));
+  if (!j.ok) { toast(j.error || 'Hochladen ging nicht'); return ''; }
+  return j.datei;
+}
+window.itemBeleg = async (id, input) => { const f = input.files[0]; if (!f) return; const name = await uploadBeleg(f); if (name) change(id, it => { it.beleg = name; }).then(() => toast('Beleg gespeichert')); };
+// label for the bag/box: big number, name, size, storage place; printed through a hidden frame
+window.printLabel = id => {
+  const it = byId(id); if (!it) return;
+  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.appendChild(f);
+  f.contentDocument.write(`<html><head><style>@page{size:62mm 40mm;margin:3mm}body{font-family:Arial,sans-serif;margin:0}
+    .n{font-size:30pt;font-weight:bold}.t{font-size:11pt;margin-top:2mm}.s{font-size:10pt;color:#333;margin-top:1mm}</style></head>
+    <body><div class="n">${esc(nrOf(it))}</div><div class="t">${esc(it.name)}</div><div class="s">${esc([sizeShort(it), letterOf(it)].filter(Boolean).join(' · '))}${it.ort ? ' · ' + esc(it.ort) : ''}</div></body></html>`);
+  f.contentDocument.close();
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 200);
+};
+window.dropDone = (id, k, stufe) => setPlat(id, k, 'dropDone', stufe);
+// Windows notification once a day when reminders are due
+function remindNotify(){
+  if (!loaded || localStorage.getItem('remindDay') === today()) return;
+  const r = reminders(); if (!r.length) return;
+  localStorage.setItem('remindDay', today());
+  if (!tgNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const n = new Notification(`${r.length} Erinnerung${r.length > 1 ? 'en' : ''} in der Zentrale`, {body: r.slice(0,3).map(x => x.it.name + ': ' + x.text).join('\n'), icon: '/static/app.png', tag: 'remind'});
+  n.onclick = () => { window.focus(); filter = 'aktiv'; go('list'); n.close(); };
+}
+setInterval(remindNotify, 3600e3);
 function listView(){
   const active = items.filter(i => !i.sold), sold = items.filter(i => i.sold);
   const online = active.reduce((s,i) => s + activePl().filter(k => plat(i,k).status === 'online').length, 0);
@@ -618,6 +775,7 @@ function listView(){
     const u = safeUrl(plat(it,k).link);
     return `<div><b>${esc(it.name)}</b> auf <b>${PL[k].name}</b> ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Anzeige öffnen</a>` : '<span class="hint">(kein Link gespeichert)</span>'}
       <button class="small red" onclick="setStatus('${esc(it.id)}','${k}','deleted')">Erledigt, gelöscht</button></div>`; }).join('') + `</div>`;
+  h += remindBox();
   h += `<div class="stats">
     <div class="stat link" onclick="setFilter('aktiv')"><b>${active.length}</b><span>Artikel aktiv</span></div>
     <div class="stat link" onclick="setFilter('aktiv')"><b>${online}</b><span>Anzeigen online</span></div>
@@ -637,7 +795,7 @@ function listView(){
   h += `<table><tr><th></th><th>Artikel</th><th class="hide-s">Größe</th><th>Preis</th><th>Plattformen</th></tr>` +
     (list.length ? list.map(it => { const img = safeImg(it.thumb); return `<tr class="row" onclick="go('item','${esc(it.id)}')">
       <td>${img ? `<img class="thumb" src="${esc(img)}" alt="">` : '<div class="thumb"></div>'}</td>
-      <td><b>${esc(it.name)}</b><br><span class="hint">${esc(it.brand)} · ${esc(it.gender)}</span></td>
+      <td><b>${it.nr ? `<span class="hint">${esc(nrOf(it))}</span> ` : ''}${esc(it.name)}</b><br><span class="hint">${esc(it.brand)} · ${esc(it.gender)}${it.ort ? ' · 📦 '+esc(it.ort) : ''}</span></td>
       <td class="hide-s">${esc(sizeShort(it))}${letterOf(it) ? ' · '+esc(letterOf(it)) : ''}</td>
       <td class="price">${it.sold ? `<b>${eur(it.sold.price)}</b><br><span class="hint">am ${esc(fmtDate(it.sold.date))}</span>`
         : (() => { const ap = activePl(), main = ap[0], short = {vinted:'Vinted', ka:'KA', ebay:'eBay', depop:'Depop'};
@@ -730,6 +888,24 @@ function weekChart(sold){
   return s + '</svg>';
 }
 const legend = () => `<div class="legend"><span><i style="background:var(--acc)"></i>Umsatz</span><span><i style="background:var(--ok)"></i>Gewinn</span></div>`;
+let tipps = null;
+function tippsPanel(){
+  let h = `<div class="panel"><div class="flex"><h2 class="sec" style="margin:0">Neue Sniper-Suchen</h2><span class="right"></span>
+    <button class="pri" onclick="loadTipps(this)">💡 Vorschläge holen</button></div>
+    <p class="hint">Die KI schaut, was bei dir am meisten Gewinn gebracht hat, und schlägt passende Suchen mit Maximalpreis vor. Nur wenn du drückst.</p>`;
+  if (tipps) h += '<table style="border:0">' + tipps.map((t, i) => `<tr><td><b>${esc(t.name)}</b><br><span class="hint">${esc(t.grund)}</span></td>
+    <td class="num">bis ${eur(t.max_preis)}<br><span class="hint">Verkauf ~${eur(t.verkauf_eur)}</span></td>
+    <td><a href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener"><button class="small">Ansehen</button></a>
+      ${tgKonto && tgKonto.state === 'verbunden' ? `<button class="small pri" onclick="tippSend(${i},this)">An Bot schicken</button>` : `<button class="small" onclick="copyText(this, tipps[${i}].name + ' ' + tipps[${i}].url)">Link kopieren</button>`}</td></tr>`).join('') + '</table>';
+  return h + '</div>';
+}
+window.loadTipps = async btn => { btn.disabled = true; btn.textContent = 'KI denkt …';
+  const r = await fetch('/api/zentrale/suchtipps', {method:'POST'}); const j = await r.json().catch(() => ({}));
+  btn.disabled = false; btn.textContent = '💡 Vorschläge holen';
+  if (!j.ok) { toast(j.error || 'Ging nicht', 5000); return; } tipps = j.vorschlaege; render(); };
+window.tippSend = async (i, btn) => { const t = tipps[i]; btn.disabled = true;
+  const r = await fetch('/api/telegram/senden', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: t.name + ' ' + t.url})});
+  const j = await r.json().catch(() => ({})); btn.textContent = j.ok ? '✓ geschickt' : 'Fehler'; toast(j.ok ? 'An den Bot geschickt. Seine Antwort siehst du im Telegram-Tab.' : (j.error || 'Senden ging nicht'), 5000); };
 function statsView(){
   const sold = items.filter(i => i.sold).sort((a,b) => String(b.sold.date).localeCompare(String(a.sold.date)));
   const active = items.filter(i => !i.sold);
@@ -742,7 +918,7 @@ function statsView(){
     <div class="stat"><b>${eur(sold.length ? P/sold.length : 0)}</b><span>Ø Profit pro Teil</span></div>
     <div class="stat"><b>${eur(lagerWert)}</b><span>Lager: Wert zu Vinted-Preisen (${active.length} Teile)</span></div>
     <div class="stat"><b>${eur(lagerWert - lagerEk)}</b><span>Lager: möglicher Profit</span></div></div>`;
-  if (!sold.length) return h + '<p class="center">Noch nichts verkauft. Sobald du „Verkauft“ drückst, erscheinen hier Tabellen und Balken.</p>';
+  if (!sold.length) return h + '<p class="center">Noch nichts verkauft. Sobald du „Verkauft“ drückst, erscheinen hier Tabellen und Balken.</p><a class="hidelink" href="#buchhaltung" onclick="go(\'buchhaltung\');return false">Buchhaltung</a>';
   const dts = sold.filter(i => i.created && i.sold.date).map(i => Math.max(0, Math.round((new Date(i.sold.date) - new Date(i.created))/864e5)));
   const thisMonth = today().slice(0,7), mSold = sold.filter(i => String(i.sold.date).startsWith(thisMonth));
   const mP = mSold.reduce((s,i)=>s+profit(i),0), goal = num(settings.monthGoal);
@@ -769,6 +945,18 @@ function statsView(){
   const brands = [...group(sold, i => i.brand || 'Ohne Marke').entries()];
   h += `<h2 class="sec" style="margin-top:16px">Profit pro Marke</h2>` +
     bars(brands.map(([k,l]) => { const p = l.reduce((s,i)=>s+profit(i),0); return {l:k+' ('+l.length+')', v:p, t:pct(p,P)}; }).sort((a,b)=>b.v-a.v), eur) + `</div></div>`;
+  const TYPE_DE = {Jeans:'Jeans', 'Track Pants':'Jogger', Trousers:'Hosen', Shorts:'Shorts', Sweatshirt:'Sweatshirts', Hoodie:'Hoodies', Knit:'Strick', Cardigan:'Strickjacken', Jacket:'Jacken'};
+  const types = [...group(sold, i => TYPE_DE[typeKey(i)] || 'Sonstiges').entries()];
+  const dts2 = i => (i.created && i.sold.date) ? Math.max(0, Math.round((new Date(i.sold.date) - new Date(i.created))/864e5)) : null;
+  const brandDays = [...group(sold.filter(i => dts2(i) !== null), i => i.brand || 'Ohne Marke').entries()];
+  const WD = ['Mo','Di','Mi','Do','Fr','Sa','So'], wd = WD.map(() => 0);
+  sold.forEach(i => { if (i.sold.date) { const [y,m,d] = String(i.sold.date).split('-').map(Number); wd[(new Date(y,m-1,d).getDay()+6)%7]++; } });
+  h += `<div class="plats"><div class="panel"><h2 class="sec">Profit pro Art</h2><p class="hint" style="margin-top:0">Ø Profit pro Teil daneben</p>` +
+    bars(types.map(([k,l]) => { const p = l.reduce((s,i)=>s+profit(i),0); return {l:k+' ('+l.length+')', v:p, t:'Ø '+eur(p/l.length)}; }).sort((a,b)=>b.v-a.v), eur) +
+    `<h2 class="sec" style="margin-top:16px">Verkäufe nach Wochentag</h2>` + bars(WD.map((l,i) => ({l, v:wd[i]})), v => v+' Stk.') + `</div>` +
+    `<div class="panel"><h2 class="sec">Wie schnell verkauft (Tage)</h2><p class="hint" style="margin-top:0">Ø Tage vom Anlegen bis zum Verkauf je Marke, weniger ist besser</p>` +
+    bars(brandDays.map(([k,l]) => ({l:k+' ('+l.length+')', v:Math.round(l.reduce((s,i)=>s+dts2(i),0)/l.length)})).sort((a,b)=>a.v-b.v), v => v+' Tage') +
+    `<p class="hint">Verkaufsquote: ${pct(sold.length, items.length)} aller angelegten Teile sind verkauft.</p></div></div>`;
   h += `<div class="panel"><h2 class="sec">Alle Verkäufe</h2><div class="scroll"><table style="border:0"><tr><th>Artikel</th><th>Plattform</th><th>Datum</th><th class="num">Verkauf</th><th class="num">EK</th><th class="num">Profit</th><th class="num">Marge</th><th class="num">ROI</th></tr>` +
     sold.map(i => `<tr class="row" onclick="go('item','${esc(i.id)}')"><td>${esc(i.name)}</td><td>${esc(PL[i.sold.platform]?.name||i.sold.platform)}</td><td>${esc(fmtDate(i.sold.date))}</td>
       <td class="num">${eur(i.sold.price)}</td><td class="num">${eur(i.ek)}</td><td class="num" style="color:${profit(i)<0?'var(--warn)':'inherit'}">${eur(profit(i))}</td>
@@ -777,8 +965,65 @@ function statsView(){
   const ab = [...group(active, i => i.brand || 'Ohne Marke').entries()];
   h += `<div class="panel"><h2 class="sec">Lager nach Marke</h2><p class="hint" style="margin-top:0">Wert zu Vinted-Preisen, Anteil der Teile daneben</p>` +
     bars(ab.map(([k,l]) => ({l:k+' ('+l.length+')', v:l.reduce((s,i)=>s+platPrice(i,'vinted'),0), t:pct(l.length, active.length)})).sort((a,b)=>b.v-a.v), eur) + `</div>`;
+  return h + tippsPanel() + `<a class="hidelink" href="#buchhaltung" onclick="go('buchhaltung');return false">Buchhaltung</a>`;
+}
+// ---------- bookkeeping (hidden page: small link under Statistik or app URL #buchhaltung) ----------
+let buchJahr = new Date().getFullYear();
+const fee = i => num(i.sold.price) * (PL[i.sold.platform]?.fee || 0);
+const ausgaben = () => (Array.isArray(settings.ausgaben) ? settings.ausgaben : []);
+window.backupNow = async btn => { btn.disabled = true; btn.textContent = 'Sichere …';
+  const r = await fetch('/api/zentrale/backup', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({jetzt:true})}); const j = await r.json().catch(() => ({}));
+  btn.disabled = false; btn.textContent = 'Jetzt sichern'; toast(j.ok ? `Gesichert nach ${j.ziel}` : 'Backup ging nicht', 6000); backupInfo(); };
+async function backupInfo(){ try { const j = await (await fetch('/api/zentrale/backup')).json(); const el = document.getElementById('backupInfo');
+  if (el) el.textContent = `Die App sichert einmal am Tag alle Daten, Fotos und Belege nach ${j.ziel}. Nur neue Fotos werden kopiert. Letztes Backup: ${j.datum ? fmtDate(j.datum) : 'noch keins'}.`; } catch(e){} }
+function backupDaily(){ if (localStorage.getItem('backupDay') === today()) return; localStorage.setItem('backupDay', today()); fetch('/api/zentrale/backup', {method:'POST'}).catch(() => {}); }
+function buchView(){
+  setTimeout(backupInfo, 0);
+  const Y = String(buchJahr), sold = items.filter(i => i.sold && String(i.sold.date).startsWith(Y)).sort((a,b) => String(a.sold.date).localeCompare(String(b.sold.date)));
+  const aus = ausgaben().filter(a => String(a.date).startsWith(Y));
+  const U = sold.reduce((s,i)=>s+num(i.sold.price),0), E = sold.reduce((s,i)=>s+num(i.ek),0), G = sold.reduce((s,i)=>s+fee(i),0), A = aus.reduce((s,a)=>s+num(a.betrag),0);
+  const years = [...new Set([new Date().getFullYear(), ...items.filter(i => i.sold).map(i => +String(i.sold.date).slice(0,4)), ...ausgaben().map(a => +String(a.date).slice(0,4))])].filter(Boolean).sort((a,b)=>b-a);
+  let h = `<div class="flex"><button onclick="go('stats')">← Zurück</button><h2 class="sec" style="margin:0">Buchhaltung</h2><select onchange="buchJahr=+this.value;render()">${years.map(y => `<option ${y===buchJahr?'selected':''}>${y}</option>`).join('')}</select>
+    <span class="right"></span><button class="pri" onclick="buchCsv()">Als Excel-Datei (CSV) speichern</button></div>`;
+  h += `<div class="stats"><div class="stat"><b>${eur(U)}</b><span>Einnahmen ${Y}</span></div><div class="stat"><b>${eur(E)}</b><span>Wareneinsatz (EK der verkauften Teile)</span></div>
+    <div class="stat"><b>${eur(G + A)}</b><span>Gebühren + Ausgaben</span></div><div class="stat hero"><b>${eur(U - E - G - A)}</b><span>Gewinn ${Y}</span></div></div>`;
+  h += `<div class="panel"><h2 class="sec">Meldegrenze für Plattformen (DAC7)</h2><p class="hint" style="margin-top:0">Ab 30 Verkäufen oder 2.000 € Einnahmen im Jahr muss die Plattform deine Verkäufe ans Finanzamt melden. Das ist noch keine Steuer, aber das Finanzamt sieht es dann.</p>
+    <div>${sold.length} von 30 Verkäufen</div><div class="dac"><span style="width:${Math.min(100, sold.length/30*100)}%"></span></div>
+    <div>${eur(U)} von 2.000 €</div><div class="dac"><span style="width:${Math.min(100, U/2000*100)}%"></span></div></div>`;
+  const mName = m => ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][m-1];
+  h += `<div class="panel"><h2 class="sec">Pro Monat</h2><div class="scroll"><table class="buch" style="border:0"><tr><th>Monat</th><th class="num">Verkäufe</th><th class="num">Einnahmen</th><th class="num">Wareneinsatz</th><th class="num">Gebühren</th><th class="num">Ausgaben</th><th class="num">Gewinn</th></tr>` +
+    Array.from({length:12}, (_, k) => k+1).map(m => { const mm = Y+'-'+pad(m), l = sold.filter(i => String(i.sold.date).startsWith(mm)), a = aus.filter(x => String(x.date).startsWith(mm));
+      if (!l.length && !a.length) return '';
+      const u = l.reduce((s,i)=>s+num(i.sold.price),0), e = l.reduce((s,i)=>s+num(i.ek),0), g = l.reduce((s,i)=>s+fee(i),0), x = a.reduce((s,i)=>s+num(i.betrag),0);
+      return `<tr><td>${mName(m)}</td><td class="num">${l.length}</td><td class="num">${eur(u)}</td><td class="num">${eur(e)}</td><td class="num">${eur(g)}</td><td class="num">${eur(x)}</td><td class="num"><b>${eur(u-e-g-x)}</b></td></tr>`; }).join('') +
+    `<tr><td><b>Gesamt</b></td><td class="num"><b>${sold.length}</b></td><td class="num"><b>${eur(U)}</b></td><td class="num"><b>${eur(E)}</b></td><td class="num"><b>${eur(G)}</b></td><td class="num"><b>${eur(A)}</b></td><td class="num"><b>${eur(U-E-G-A)}</b></td></tr></table></div></div>`;
+  h += `<div class="panel"><h2 class="sec">Ausgaben</h2><p class="hint" style="margin-top:0">Alles, was kein Artikel-Einkauf ist: Versandtaschen, Etiketten, Waschmittel, Druckerpapier …</p>
+    <div class="flex"><input type="date" id="a_date" value="${today()}"><input id="a_text" placeholder="Wofür" style="flex:1"><input id="a_betrag" inputmode="decimal" placeholder="€" style="width:90px"><label class="small" style="flex-direction:row;align-items:center;gap:4px;cursor:pointer">📎 Beleg<input type="file" id="a_beleg" accept="image/*,.pdf" style="width:180px"></label><button class="pri" onclick="addAusgabe()">Hinzufügen</button></div>
+    <table class="buch" style="border:0;margin-top:8px">${aus.length ? aus.slice().reverse().map(a => `<tr><td>${esc(fmtDate(a.date))}</td><td>${esc(a.text)}</td><td class="num">${eur(a.betrag)}</td><td>${a.beleg ? `<a href="/zentrale/belege/${esc(a.beleg)}" target="_blank">Beleg</a>` : ''}</td>
+      <td><button class="small" onclick="delAusgabe('${esc(a.id)}')">Löschen</button></td></tr>`).join('') : '<tr><td class="hint">Noch keine Ausgaben in diesem Jahr.</td></tr>'}</table></div>
+    <div class="panel"><h2 class="sec">Backup</h2><p class="hint" style="margin-top:0" id="backupInfo">Die App sichert einmal am Tag alle Daten, Fotos und Belege. Nur neue Fotos werden kopiert, die Daten sind winzig.</p>
+      <button onclick="backupNow(this)">Jetzt sichern</button></div>
+    <p class="hint">Gewinn = Einnahmen minus Einkaufspreis der verkauften Teile, Gebühren und Ausgaben. Ob und wie das versteuert wird, hängt davon ab, ob du privat oder gewerblich verkaufst. Im Zweifel mit dieser Datei zum Steuerberater.</p>`;
   return h;
 }
+async function saveSettings(){ try { await DB.doc('meta/settings').set(settings); } catch(e){ toast('Speichern fehlgeschlagen'); } }
+window.addAusgabe = async () => {
+  const date = document.getElementById('a_date').value, text = document.getElementById('a_text').value.trim(), betrag = num(document.getElementById('a_betrag').value);
+  if (!date || !text || !betrag) { toast('Datum, Wofür und Betrag ausfüllen'); return; }
+  const file = document.getElementById('a_beleg').files[0], beleg = file ? await uploadBeleg(file) : '';
+  settings = {...settings, ausgaben: [...ausgaben(), {id:'a'+Date.now().toString(36), date, text, betrag, beleg}]}; render(); await saveSettings();
+};
+window.delAusgabe = id => ask('Ausgabe löschen?', async () => { settings = {...settings, ausgaben: ausgaben().filter(a => a.id !== id)}; render(); await saveSettings(); });
+window.buchCsv = async () => {
+  const Y = String(buchJahr), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', n2 = v => num(v).toFixed(2).replace('.', ',');
+  const rows = [['Art','Datum','Artikel','Marke','Plattform','Einnahme','Wareneinsatz','Gebühr','Ausgabe','Gewinn']];
+  items.filter(i => i.sold && String(i.sold.date).startsWith(Y)).sort((a,b) => String(a.sold.date).localeCompare(String(b.sold.date))).forEach(i =>
+    rows.push(['Verkauf', fmtDate(i.sold.date), i.name, i.brand, PL[i.sold.platform]?.name || i.sold.platform, n2(i.sold.price), n2(i.ek), n2(fee(i)), '', n2(num(i.sold.price) - num(i.ek) - fee(i))]));
+  ausgaben().filter(a => String(a.date).startsWith(Y)).forEach(a => rows.push(['Ausgabe', fmtDate(a.date), a.text, '', '', '', '', '', n2(a.betrag), n2(-num(a.betrag))]));
+  const csv = '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  try { await (DL || {save: async () => { throw new Error('x'); }}).save({filename: `buchhaltung_${Y}.csv`, data: blob}); toast('Gespeichert: buchhaltung_'+Y+'.csv (öffnet in Excel)'); } catch(e){ dlErr(e); }
+};
 function galleryHtml(it){
   const pics = safePics(it);
   if (!pics.length) return '';
@@ -828,8 +1073,11 @@ function itemViewBase(it){
   const id = esc(it.id), img = safeImg(it.thumb);
   let h = `<div class="panel"><div class="flex">
     ${img ? `<img class="thumb" style="width:70px;height:92px" src="${esc(img)}" alt="">` : ''}
-    <div><h2 style="margin:0">${esc(it.name)}</h2>
-    <div class="hint">${esc(sizeShort(it))}${letterOf(it) ? ' · '+esc(letterOf(it)) : ''} · EK ${eur(it.ek)}${it.photos ? ' · Fotos: '+esc(it.photos) : ''}</div></div>
+    <div><h2 style="margin:0">${it.nr ? `<span class="hint">${esc(nrOf(it))}</span> ` : ''}${esc(it.name)}</h2>
+    <div class="hint">${esc(sizeShort(it))}${letterOf(it) ? ' · '+esc(letterOf(it)) : ''} · EK ${eur(it.ek)}${it.photos ? ' · Fotos: '+esc(it.photos) : ''}
+      · ${it.beleg ? `<a href="/zentrale/belege/${esc(it.beleg)}" target="_blank">Beleg ansehen</a>` : `<label style="display:inline;cursor:pointer;text-decoration:underline">Beleg hochladen<input type="file" accept="image/*,.pdf" style="display:none" onchange="itemBeleg('${id}',this)"></label>`}</div>
+    <div class="flex" style="margin-top:6px"><label style="flex-direction:row;align-items:center;gap:6px">📦 Lagerplatz <input value="${esc(it.ort || '')}" placeholder="z. B. Kiste 2" style="width:140px" onchange="setField('${id}','ort',this.value.trim())"></label>
+      <button class="small" onclick="printLabel('${id}')">🏷 Etikett drucken</button></div></div>
     <span class="right"></span>
     ${!it.sold && !(it.pics && it.pics.length) ? `<button class="pri" onclick="fotoSetTarget('${id}');go('fotos')">📷 Fotos hinzufügen</button>` : ''}
     <button onclick="go('edit','${id}')">Alles bearbeiten</button>
@@ -837,13 +1085,19 @@ function itemViewBase(it){
   </div>
   <div class="prices">
     ${activePl().includes('vinted') ? `<label>Preis Vinted €<input inputmode="decimal" value="${esc(platPrice(it,'vinted'))}" onchange="setPrice('${id}','priceVinted',this.value)"></label>` : ''}
-    <label>Preis eBay €<input inputmode="decimal" value="${esc(it.priceEbay)}" onchange="setPrice('${id}','priceEbay',this.value)"></label>
-    <label>Preis Kleinanzeigen €<input inputmode="decimal" value="${esc(platPrice(it,'ka'))}" onchange="setPrice('${id}','priceKa',this.value)"></label>
     ${activePl().includes('depop') ? `<label>Preis Depop €<input inputmode="decimal" value="${esc(platPrice(it,'depop'))}" onchange="setPrice('${id}','priceDepop',this.value)"></label>` : ''}
     <label>Minimum €<input inputmode="decimal" value="${esc(it.min)}" onchange="setPrice('${id}','min',this.value)"></label>
     <span class="hint">Änderung wird sofort gespeichert.</span>
   </div>
   ${galleryHtml(it)}
+  ${isBuy(it) ? (() => { const k = it.kauf || {status:'gekauft'}; const st = {gekauft:'gekauft', unterwegs:'unterwegs', angekommen:'angekommen am '+fmtDate(k.angekommen)}[k.status] || k.status;
+    return `<div class="todo remind" style="margin-top:12px"><h3>Einkauf: ${esc(st)}</h3><div>
+      ${k.status === 'gekauft' ? `<button class="small" onclick="setKauf('${id}','unterwegs')">Ist unterwegs</button>` : ''}
+      ${k.status !== 'angekommen' ? `<button class="small pri" onclick="setKauf('${id}','angekommen')">Ist angekommen</button>` : `<span>Bis ${esc(fmtDate(addDays(k.angekommen, 2)))} prüfen: Nähte, Etikett, Mängel, echt?</span><button class="small pri" onclick="setKauf('${id}','geprueft')">Geprüft, alles ok</button>
+        <span class="hint">Problem? Auf Vinted bei der Bestellung „Ich habe ein Problem“ wählen, bevor die 2 Tage um sind.</span>`}</div></div>`; })() : ''}
+  ${it.sold && it.sold.versand === 'offen' ? `<div class="todo remind" style="margin-top:12px"><h3>Versenden bis ${esc(fmtDate(addWorkdays(it.sold.date, 2)))}</h3>
+    <div><input id="v_nr" placeholder="Sendungsnummer (optional)" style="width:220px"><button class="small pri" onclick="setVersand('${id}')">Versendet</button></div></div>` : ''}
+  ${it.sold && it.sold.versand === 'versendet' ? `<p class="hint">Versendet am ${esc(fmtDate(it.sold.versendet))}${it.sold.sendung ? ' · Sendungsnummer '+esc(it.sold.sendung) : ''}</p>` : ''}
   <div id="sellbox"></div>
   ${it.sold ? `<p><b style="color:var(--gold)">Verkauft auf ${esc(PL[it.sold.platform]?.name || it.sold.platform)} für ${eur(it.sold.price)} am ${esc(fmtDate(it.sold.date))}</b> · Profit ${eur(profit(it))}</p>` : ''}
   </div><div class="plats">`;
@@ -869,6 +1123,10 @@ function itemViewBase(it){
       ${p.status === 'online' ? `<div class="flex" style="margin-top:8px">
         <label style="flex:1 1 220px">Link zur Anzeige<input value="${esc(p.link)}" placeholder="https://…" onchange="setPlat('${id}','${k}','link',this.value)"></label>
         <label>Online seit<input type="date" value="${esc(p.since)}" onchange="setPlat('${id}','${k}','since',this.value)"></label></div>
+        <div class="views"><label>Aufrufe<input inputmode="numeric" value="${esc(p.views ?? '')}" onchange="setPlat('${id}','${k}','views',this.value)"></label>
+        <label>Favoriten<input inputmode="numeric" value="${esc(p.favs ?? '')}" onchange="setPlat('${id}','${k}','favs',this.value)"></label>
+        ${k === 'vinted' ? `<button class="small" style="align-self:end" onclick="vintedStats('${id}',this)">↻ Von Vinted holen</button>` : ''}
+        <span class="hint" style="align-self:end">${k === 'vinted' && p.statsDate ? 'Stand '+esc(p.statsDate)+' · ' : ''}Mit Link holt die App die Zahlen einmal am Tag selbst. Unter 20 Aufrufen erinnert sie dich.</span></div>
         ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="hint">Anzeige öffnen ↗</a>` : ''}
         ${p.reuploads ? `<div class="hint">${num(p.reuploads)}× neu hochgeladen</div>` : ''}` : ''}
     </div>`;
@@ -974,7 +1232,7 @@ window.delItem = id => ask('Artikel wirklich löschen?', async () => {
 });
 window.setStatus = (id, k, st) => change(id, it => {
   it.platforms = it.platforms || {}; const p = {...plat(it,k)};
-  p.status = st; if (st === 'online' && !p.since) p.since = today(); if (st === 'off') { p.since = ''; p.link = ''; }
+  p.status = st; if (st === 'online' && !p.since) p.since = today(); if (st === 'online' && !p.first) p.first = p.since; if (st === 'off') { p.since = ''; p.link = ''; }
   it.platforms[k] = p;
 });
 window.setPlat = (id, k, f, v) => change(id, it => { it.platforms = it.platforms || {}; it.platforms[k] = {...plat(it,k), [f]: v}; });
@@ -990,7 +1248,7 @@ window.sellForm = id => {
 };
 window.sell = id => {
   const pl = document.getElementById('s_pl').value, pr = num(document.getElementById('s_pr').value), dt = document.getElementById('s_dt').value || today();
-  change(id, it => { it.sold = {platform:pl, price:pr, date:dt}; it.platforms = it.platforms || {}; it.platforms[pl] = {...plat(it,pl), status:'online'}; }).then(() => {
+  change(id, it => { it.sold = {platform:pl, price:pr, date:dt, versand:'offen'}; it.platforms = it.platforms || {}; it.platforms[pl] = {...plat(it,pl), status:'online'}; }).then(() => {
     const it = byId(id), rest = PKEYS.filter(k => k !== pl && plat(it,k).status === 'online').map(k => PL[k].name);
     toast(rest.length ? 'Jetzt löschen auf: '+rest.join(', ') : 'Als verkauft gespeichert');
   });
@@ -1016,7 +1274,8 @@ const timer = setTimeout(() => { if (!loaded) document.getElementById('app').inn
     clearTimeout(timer);
     items = snap.docs.map(d => ({id: d.id, ...structuredClone(d.data())}))
       .sort((a,b) => String(b.created||'').localeCompare(String(a.created||'')) || String(a.name||'').localeCompare(String(b.name||'')));
-    loaded = true;
+    if (!loaded && location.hash === '#buchhaltung') view = 'buchhaltung';
+    loaded = true; setTimeout(remindNotify, 3000); setTimeout(statsDaily, 20000); setTimeout(backupDaily, 30000);
     const focus = document.activeElement && document.activeElement.tagName;
     if (view === 'edit' || view === 'fotos' || view === 'telegram' || focus === 'INPUT' || focus === 'SELECT') return;
     render();

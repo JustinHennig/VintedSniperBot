@@ -82,8 +82,9 @@ colourDe (deutsch, 1-2 Wörter).
 cond: Zustand nach den Fotos. condNote: sichtbare Mängel kurz auf Englisch (z. B. "small rip at the back pocket"),
   sonst "". Gewollte Distressed-Optik ist kein Mangel. Mängel nie verschweigen.
 extra: optional ein kurzer englischer Satz mit Besonderheiten (Stretch, Material, Kids-Größe), sonst "".
-tags: 8-10 passende Hashtags in einer Zeile, immer mit #pashastyle und #2000s, nie "skinny"; bei blauen Jeans
-  gern #japanstyle.
+tags: 6-8 passende Hashtags in einer Zeile (Stil, Ära, Schnitt, Marke, z. B. #y2k #baggy #diesel), nie "skinny";
+  bei blauen Jeans gern #japanstyle. Die App ergänzt selbst #pashastyle #2000s und das Teil an sich (#jeans, #jogger,
+  #hoodie …), die musst du nicht schreiben.
 title_vinted (Englisch): "Vintage Y2K <Brand> <Model> Jeans | <Fit> | <Colour/Wash> | W.. L.." (gerader Strich |,
   kein "Original"; bei Oberteilen statt W/L die Buchstabengröße).
 title_ebay (max 80 Zeichen) und title_ka (max 65 Zeichen): deutsche Suchwörter (Herren/Damen, Farbe deutsch),

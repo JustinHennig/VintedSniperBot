@@ -1,0 +1,13 @@
+{
+  "name": "Vinted App",
+  "short_name": "Vinted App",
+  "start_url": "/zentrale/",
+  "display": "standalone",
+  "background_color": "#0b9aa2",
+  "theme_color": "#0b9aa2",
+  "icons": [
+    {"src": "/static/app_192.png?v=4", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/app_512.png?v=4", "sizes": "512x512", "type": "image/png"},
+    {"src": "/static/app_512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

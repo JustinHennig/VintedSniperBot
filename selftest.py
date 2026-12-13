@@ -175,4 +175,10 @@ _t0 = _time.time()
 assert _nt._send_each("t", "sendMessage", ["a", "b", "c"], {}, 0) == ["b"] and _time.time() - _t0 < 0.8
 _nt.requests.post = _real_post
 
+# App: own listing's favourites/views, only from the item's own block (not recommendations)
+from zentrale.vintedstats import parse_counts
+_pl = '"id":12345678,"favourite_count":50,"id":7777777,"view_count":123,"favourite_count":7,"is_closed":false,"id":8888888,"favourite_count":40'
+assert parse_counts(_pl, "7777777") == {"views": 123, "favs": 7, "closed": False}, parse_counts(_pl, "7777777")
+assert parse_counts(_pl, "1") == {"views": None, "favs": None, "closed": None}
+
 print("selftest OK")
