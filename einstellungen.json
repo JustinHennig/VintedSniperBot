@@ -1,0 +1,556 @@
+{
+  "searches": [
+    {
+      "name": "Diesel Jeans",
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        161
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210,
+        3,
+        4,
+        5,
+        6,
+        1642,
+        1640,
+        1636,
+        1637,
+        1638,
+        1639,
+        1641,
+        1643
+      ],
+      "min_price": 0,
+      "max_price": 12,
+      "enabled": true,
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo"
+      ],
+      "color_ids": [
+        9,
+        26,
+        27,
+        3,
+        12
+      ],
+      "keywords_preferred": [
+        "larkee",
+        "zavor",
+        "matic",
+        "buster",
+        "safado",
+        "viker",
+        "waykee",
+        "troxer",
+        "bootcut",
+        "zatiny",
+        "zathan",
+        "ronhar",
+        "rabox",
+        "kycut",
+        "industry",
+        "1955"
+      ],
+      "farben_gesperrt": [
+        "schwarz"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "True Religion Jeans",
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        9075
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210,
+        3,
+        4,
+        5,
+        6,
+        1636,
+        1637,
+        1638,
+        1639,
+        1640,
+        1641,
+        1642,
+        1643
+      ],
+      "min_price": 0,
+      "max_price": 11,
+      "enabled": true,
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Prada Jacke",
+      "query": "",
+      "min_price": 0,
+      "max_price": 40,
+      "catalog_ids": [
+        2536
+      ],
+      "brand_ids": [
+        3573
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210
+      ],
+      "enabled": true,
+      "ki_typ": "keine",
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Levis Jeans",
+      "query": "",
+      "min_price": 0,
+      "max_price": 12,
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        10
+      ],
+      "size_ids": [
+        1640,
+        208,
+        207,
+        209,
+        210,
+        1636,
+        1637,
+        1638,
+        1639,
+        1641,
+        1642,
+        1643,
+        3,
+        4,
+        5,
+        6
+      ],
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo"
+      ],
+      "enabled": true,
+      "color_ids": [
+        9,
+        26,
+        27,
+        3,
+        12
+      ],
+      "keywords_preferred": [
+        "507",
+        "512",
+        "514",
+        "527",
+        "copper",
+        "bootcut",
+        "boot cut",
+        "506"
+      ],
+      "farben_gesperrt": [
+        "schwarz"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Dolce Gabbana Jeans",
+      "query": "",
+      "min_price": 0,
+      "max_price": 19.99,
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        1043
+      ],
+      "size_ids": [
+        207,
+        1638,
+        208,
+        209,
+        210,
+        1636,
+        1637,
+        1639,
+        1640,
+        1641,
+        1642,
+        1643,
+        3,
+        4,
+        5,
+        6
+      ],
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo"
+      ],
+      "enabled": true,
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Superdry Hoodie",
+      "query": "",
+      "min_price": 0,
+      "max_price": 8.99,
+      "catalog_ids": [
+        79,
+        1812
+      ],
+      "brand_ids": [
+        191
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210
+      ],
+      "enabled": false,
+      "keywords_preferred": [
+        "zip",
+        "reißverschluss"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Hollister Hoodie",
+      "query": "",
+      "min_price": 0,
+      "max_price": 9.99,
+      "catalog_ids": [
+        1812,
+        267
+      ],
+      "brand_ids": [
+        11493
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210
+      ],
+      "enabled": false,
+      "keywords_preferred": [
+        "zip",
+        "reißverschluss"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Mustang Jeans",
+      "query": "",
+      "min_price": 0,
+      "max_price": 9.99,
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "size_ids": [
+        1640,
+        209,
+        207,
+        208,
+        210,
+        3,
+        4,
+        5,
+        6,
+        1636,
+        1637,
+        1638,
+        1639,
+        1641,
+        1642,
+        1643
+      ],
+      "enabled": true,
+      "brand_ids": [
+        11897
+      ],
+      "keywords_preferred": [
+        "michigan"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "Y2K Marken Jeans",
+      "query": "",
+      "min_price": 0,
+      "max_price": 12,
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        1501,
+        2782756,
+        1761,
+        2975
+      ],
+      "size_ids": [
+        207,
+        208,
+        209,
+        210,
+        3,
+        4,
+        5,
+        6,
+        1636,
+        1637,
+        1638,
+        1639,
+        1640,
+        1641,
+        1642,
+        1643
+      ],
+      "enabled": false,
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "settings": {
+    "max_workers": 3,
+    "check_interval_minutes": 0.34,
+    "max_listing_age_hours": 0.25,
+    "price_tolerance_eur": 5,
+    "max_hashtags": 3,
+    "max_emojis": 5,
+    "hot_min_likes": 2,
+    "hot_max_age_minutes": 1,
+    "vintage_shop_min_reviews": 100,
+    "min_gesamt": 4,
+    "always_send_below_eur": 5,
+    "keywords_blocked_jeans": [
+      "boyfriend",
+      "stretch",
+      "short",
+      "shorts",
+      "kurze hose",
+      "bermuda",
+      "jorts",
+      "skinny",
+      "jegging",
+      "jeggings",
+      "treggings",
+      "dehnbar",
+      "elastisch",
+      "elasthan",
+      "elastic",
+      "cropped",
+      "crop",
+      "jogging",
+      "jogger",
+      "joggers",
+      "jogginghose",
+      "sweatpants",
+      "trackpants",
+      "track pants",
+      "tuta",
+      "chino",
+      "chinos",
+      "cargo"
+    ],
+    "ziel_pro_stunde": 50,
+    "min_gesamt_untergrenze": 4,
+    "min_gesamt_obergrenze": 9.5,
+    "nur_artikelpreis": true,
+    "haeufige_uploads_filtern": false,
+    "schnell_verkauft_minuten": 5,
+    "verkaeufer_gesperrt": [
+      "dema0",
+      "evsromain",
+      "lemarais86",
+      "loaneee26",
+      "sasalowcost",
+      "totorevint",
+      "val35140",
+      "vintpull"
+    ],
+    "min_waschung": 5,
+    "hot_stufen": [
+      [
+        3,
+        2
+      ]
+    ]
+  }
+}

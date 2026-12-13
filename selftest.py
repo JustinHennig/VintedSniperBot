@@ -96,4 +96,14 @@ _payload = f'"description":"$1a",x 1a:T{len(_text.encode()):x},{_text}"rest'
 assert _parse_description(_payload) == _text, _parse_description(_payload)
 assert _parse_description('"description":"kurz"') == "kurz"
 
+# Shared settings (einstellungen.json): must parse, and local overrides stay minimal
+from bot.main import _load_shared, _local_part, _with_shared
+assert _load_shared().get("searches"), "einstellungen.json hat keine Suchen"
+_sh = {"searches": [{"name": "A", "max_price": 12}], "settings": {"min_waschung": 5}}
+_lo = {"searches": [{"name": "A", "enabled": False}, {"name": "B"}], "settings": {"port": 1}}
+_m = _with_shared(_sh, _lo)
+assert _m["searches"] == [{"name": "A", "max_price": 12, "enabled": False}, {"name": "B"}]
+assert _m["settings"] == {"min_waschung": 5, "port": 1}
+assert _local_part(_m, _sh) == _lo
+
 print("selftest OK")

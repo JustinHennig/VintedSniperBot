@@ -47,6 +47,8 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist gitignored, weil der Bot sie selbst ändert).
 
+**Gemeinsame Einstellungen:** `einstellungen.json` (im Repo) enthält die Suchen und Regeln, die für alle Bots gelten (PC und Pi). Eine Änderung daran erreicht nach dem Push auf `main` jeden Bot. `config.json` enthält nur, was auf diesem Gerät anders ist (z. B. `port`, `funde_in_app`, eine lokal abgeschaltete Suche) und hat bei jedem Wert Vorrang. Änderungen über Dashboard oder Telegram landen in `config.json`, nur die Abweichung wird gespeichert. Ohne `einstellungen.json` gilt allein `config.json`.
+
 `config.json` enthält alle Suchen und allgemeinen Einstellungen. Enthalten ist nur eine deaktivierte Beispielsuche — Suchen lassen sich auch direkt im Dashboard anlegen.
 
 ```json
