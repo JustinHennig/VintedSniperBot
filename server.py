@@ -31,6 +31,7 @@ from bot.main import (
 from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import configured_chat_ids, is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
+from bot import bewertung
 
 app = Flask(
     __name__,
@@ -69,6 +70,10 @@ _cycle_lock = threading.Lock()
 # Bot loop
 # ---------------------------------------------------------------------------
 
+# Shortest pause between two cycles, in seconds.
+MIN_PAUSE_SECONDS = 5
+
+
 # Background thread that reloads config, runs all searches, then sleeps until the next cycle.
 def _bot_loop() -> None:
     global _config, _next_run_at
@@ -95,6 +100,7 @@ def _bot_loop() -> None:
             # Signal that a run is in progress (no countdown while searching)
             _next_run_at = 0.0
 
+            cycle_start = time.time()
             try:
                 with _cycle_lock:
                     run_all_searches(config_snapshot, _seen, _stop_event)
@@ -104,8 +110,13 @@ def _bot_loop() -> None:
             if _stop_event.is_set():
                 break
 
-            # Sleep for 'interval' minutes in 10-second chunks so we can stop quickly.
-            interval_seconds = _state["interval"] * 60
+            # The interval counts from the cycle's start: a slow cycle (many AI
+            # checks) must not push the next one back by the full interval, or
+            # new listings arrive minutes late. A short pause always remains so
+            # Vinted isn't hit back-to-back.
+            # Sleep in 10-second chunks so we can stop quickly.
+            interval_seconds = max(MIN_PAUSE_SECONDS,
+                                   _state["interval"] * 60 - (time.time() - cycle_start))
             _next_run_at = time.time() + interval_seconds
             elapsed = 0
             while elapsed < interval_seconds and not _stop_event.is_set():
@@ -660,6 +671,9 @@ def _add_search_from_link(url: str, raw_text: str) -> str:
 
 # Reacts to a single Telegram update (a text command).
 def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
+    # 👍/👎 under a listing notification
+    if bewertung.handle_update(token, update, allowed):
+        return
     message = update.get("message", {})
     chat_id = str(message.get("chat", {}).get("id", ""))
     text = (message.get("text") or "").strip().lower()

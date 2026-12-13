@@ -508,13 +508,16 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
     typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None
     if typ:
         listing.ki = bildcheck.check_listing(listing, typ)
-    if listing.ki and typ == "jeans":
-        listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+    if listing.ki:
+        # Jeans: overall score and its minimum; jackets/hoodies: fur, print,
+        # worn title photo, studio — reject_reason covers all item types.
         rules = effective_settings(settings)
-        # Good models (keywords_preferred) skip the minimum overall score;
-        # skinny, damage, colour and reseller signs still count.
-        if preferred_keywords(listing, search_config):
-            rules = {**rules, "min_gesamt": 0}
+        if typ == "jeans":
+            listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+            # Good models (keywords_preferred) skip the minimum overall score;
+            # skinny, damage, colour and reseller signs still count.
+            if preferred_keywords(listing, search_config):
+                rules = {**rules, "min_gesamt": 0}
         reason = bildcheck.reject_reason(listing.ki, rules)
         # Colours this search does not want (e.g. black Diesel), as seen by the AI
         if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
