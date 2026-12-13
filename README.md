@@ -134,7 +134,7 @@ python server.py
 | `ziel_pro_stunde`         | Automatische Strenge: Wie viele Meldungen pro Stunde gewünscht sind. Alle 10 Minuten wird `min_gesamt` um 0,5 erhöht (zu viele) oder gesenkt (zu wenige). Der aktuelle Wert steht in `data/auto_strenge.json`. `0` = aus | `0` |
 | `min_gesamt_untergrenze`  | Tiefster Wert, auf den die automatische Strenge `min_gesamt` senkt | `2` |
 | `min_gesamt_obergrenze`   | Höchster Wert, auf den die automatische Strenge `min_gesamt` hebt | `9.5` |
-| `verkaeufer_name_woerter` | Steht eines dieser Wörter im Verkäufernamen (z. B. „vintagestore“, „totorevint“, „retro_finds“, „friperie_lea“), gilt er als Reseller. „vinted“ im Namen zählt nicht | `["vint", "retro", "thrift", "frip", "archive", "resell", "shop", "store", "secondhand", "2ndhand"]` |
+| `verkaeufer_name_woerter` | Steht eines dieser Wörter im Verkäufernamen (z. B. „vintagestore“, „totorevint“, „retro_finds“, „friperie_lea“), gilt er als Reseller. „vinted“ im Namen zählt nicht | `["vint", "retro", "thrift", "frip", "archive", "resell", "secondhand", "2ndhand"]` |
 | `max_emojis`              | Ab so vielen Emojis in Titel + Beschreibung gilt ein Inserat als Reseller (0 = aus). Die KI sortiert außerdem Inserate aus, deren Titelbild das Teil getragen zeigt | `5` |
 | Immer aktiv | Rabatt für Follower in Titel/Beschreibung = Reseller; die KI sortiert Titelbilder auf reinweißem Hintergrund aus | |
 | `verkaeufer_gesperrt` | Verkäufernamen, deren Inserate nie gemeldet werden (z. B. erkannte Reseller). Zusätzlich gilt die Liste in `data/gesperrte_verkaeufer.json`, die im laufenden Betrieb ergänzt werden kann (ohne Neustart) | `["val35140"]` |

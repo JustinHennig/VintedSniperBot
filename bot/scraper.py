@@ -694,7 +694,7 @@ def white_background_share(image_url: str) -> Optional[float]:
 # Words in a seller name that mark a shop or reseller: "vintagestore",
 # "totorevint", "retro_finds", "friperie_lea" … "vinted" itself doesn't count,
 # many private sellers have it in their name.
-SELLER_NAME_WORDS = ["vint", "retro", "thrift", "frip", "archive", "resell", "shop", "store",
+SELLER_NAME_WORDS = ["vint", "retro", "thrift", "frip", "archive", "resell",
                      "secondhand", "2ndhand"]
 
 
