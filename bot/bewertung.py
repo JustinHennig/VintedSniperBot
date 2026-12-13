@@ -1,0 +1,121 @@
+# 👍/👎 buttons under every listing notification. A tap saves the vote
+# together with what the bot knew about the listing (title, price, search,
+# seller, AI result, preferred model) to data/bewertungen.json, so the rules
+# can later be tuned from real likes and dislikes: which searches, models,
+# washes or AI scores the user actually wants.
+#
+# The listing data is kept from the moment it is sent (data/gesendet.json,
+# the last MAX_SENT listings), because Telegram's button tap carries only
+# the short callback data, not the listing.
+import json
+import logging
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).parent.parent
+VOTES_FILE = PROJECT_ROOT / "data" / "bewertungen.json"
+SENT_FILE = PROJECT_ROOT / "data" / "gesendet.json"
+MAX_SENT = 3000
+TG_API = "https://api.telegram.org/bot{token}/{method}"
+PREFIX = "fb:"
+
+_lock = threading.Lock()
+
+
+def _load(path: Path, default):
+    try:
+        with path.open(encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def _save(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+    tmp.replace(path)
+
+
+# Inline keyboard row with the two buttons for a listing.
+def buttons(listing_id: str, chosen: str | None = None) -> list[dict]:
+    up = "✅ 👍" if chosen == "gut" else "👍"
+    down = "✅ 👎" if chosen == "schlecht" else "👎"
+    return [{"text": up, "callback_data": f"{PREFIX}+:{listing_id}"},
+            {"text": down, "callback_data": f"{PREFIX}-:{listing_id}"}]
+
+
+# Remembers a sent listing so a later vote knows what it was about.
+def remember_sent(listing, search_name: str) -> None:
+    ki = listing.ki or {}
+    entry = {
+        "zeit": datetime.now().isoformat(timespec="seconds"),
+        "suche": search_name,
+        "titel": listing.title,
+        "preis": listing.price,
+        "marke": listing.brand,
+        "groesse": listing.size,
+        "zustand": listing.condition,
+        "verkaeufer": listing.seller_name,
+        "bewertungen_verkaeufer": listing.seller_review_count,
+        "url": listing.url,
+        "hot": bool(listing.hot),
+        "guenstig": bool(listing.cheap),
+        "bevorzugt": getattr(listing, "preferred", None),
+        "ki": ki,
+    }
+    try:
+        with _lock:
+            sent = _load(SENT_FILE, {})
+            sent[str(listing.listing_id)] = entry
+            if len(sent) > MAX_SENT:
+                for key in list(sent)[:len(sent) - MAX_SENT]:
+                    del sent[key]
+            _save(SENT_FILE, sent)
+    except OSError as exc:
+        logger.warning(f"Could not store sent listing {listing.listing_id}: {exc}")
+
+
+# Handles a tap on 👍/👎. Returns True if the update was such a tap.
+def handle_update(token: str, update: dict, allowed: set[str]) -> bool:
+    cb = update.get("callback_query") or {}
+    data = cb.get("data") or ""
+    if not data.startswith(PREFIX):
+        return False
+    message = cb.get("message") or {}
+    chat_id = str(message.get("chat", {}).get("id", ""))
+    if chat_id not in allowed:
+        return True
+
+    vote = "gut" if data[len(PREFIX)] == "+" else "schlecht"
+    listing_id = data[len(PREFIX) + 2:]
+    with _lock:
+        votes = _load(VOTES_FILE, {})
+        sent = _load(SENT_FILE, {})
+        entry = {**(votes.get(listing_id) or sent.get(listing_id) or {"url": ""}),
+                 "bewertung": vote, "bewertet_am": datetime.now().isoformat(timespec="seconds"),
+                 "chat": chat_id}
+        votes[listing_id] = entry
+        _save(VOTES_FILE, votes)
+    logger.info(f"Rating {vote} for listing {listing_id}: {entry.get('titel', '?')}")
+
+    answer = "👍 Gespeichert — mehr davon" if vote == "gut" else "👎 Gespeichert — weniger davon"
+    try:
+        requests.post(TG_API.format(token=token, method="answerCallbackQuery"),
+                      json={"callback_query_id": cb.get("id"), "text": answer}, timeout=10)
+        # Mark the chosen button; keep any other button rows (e.g. "In Zentrale")
+        rows = (message.get("reply_markup") or {}).get("inline_keyboard") or []
+        rows = [r for r in rows if not any(b.get("callback_data", "").startswith(PREFIX) for b in r)]
+        rows.append(buttons(listing_id, vote))
+        requests.post(TG_API.format(token=token, method="editMessageReplyMarkup"),
+                      json={"chat_id": chat_id, "message_id": message.get("message_id"),
+                            "reply_markup": {"inline_keyboard": rows}}, timeout=10)
+    except requests.RequestException as exc:
+        logger.warning(f"Could not answer rating tap: {exc}")
+    return True
