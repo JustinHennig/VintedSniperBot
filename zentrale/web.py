@@ -167,3 +167,14 @@ def api_telegram():
     status = {f["id"]: f.get("status") for f in funde.finds()}
     msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in msgs_all[-300:]]
     return jsonify({"enabled": funde.is_enabled(), "last": last, "messages": msgs})
+
+
+# Used by app_start.pyw to restart the server after an update (only from this PC)
+@bp.route("/api/app/beenden", methods=["POST"])
+def api_app_beenden():
+    import os
+    import threading
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        abort(403)
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return jsonify({"ok": True})
