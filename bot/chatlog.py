@@ -19,13 +19,22 @@ _messages: list[dict] | None = None
 _counter = 0
 
 
+_mtime = None
+
+
 def _load() -> list[dict]:
-    global _messages, _counter
-    if _messages is None:
+    """Messages, re-read when the file was changed (e.g. by another process)."""
+    global _messages, _counter, _mtime
+    try:
+        mtime = CHAT_FILE.stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    if _messages is None or mtime != _mtime:
         try:
             _messages = json.loads(CHAT_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            _messages = []
+            _messages = _messages or []
+        _mtime = mtime
         _counter = max([m.get("n", 0) for m in _messages] or [0])
     return _messages
 
@@ -46,6 +55,8 @@ def add(von: str, text: str = "", photo: str = "", find_id: str = "") -> None:
             tmp = CHAT_FILE.with_suffix(".tmp")
             tmp.write_text(json.dumps(msgs, ensure_ascii=False), encoding="utf-8")
             tmp.replace(CHAT_FILE)
+            global _mtime
+            _mtime = CHAT_FILE.stat().st_mtime_ns
     except Exception:
         logger.exception("Chat log: storing message failed")
 

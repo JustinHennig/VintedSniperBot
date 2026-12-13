@@ -160,6 +160,10 @@ def api_fotos_status(job_id):
 @bp.route("/api/telegram")
 def api_telegram():
     from bot import chatlog, funde
+    msgs_all = chatlog.messages()
+    last = msgs_all[-1]["n"] if msgs_all else 0
+    if request.args.get("since") == str(last):  # nothing new: answer cheaply (polled every second)
+        return jsonify({"enabled": funde.is_enabled(), "last": last, "unchanged": True})
     status = {f["id"]: f.get("status") for f in funde.finds()}
-    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in chatlog.messages()[-300:]]
-    return jsonify({"enabled": funde.is_enabled(), "messages": msgs})
+    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in msgs_all[-300:]]
+    return jsonify({"enabled": funde.is_enabled(), "last": last, "messages": msgs})
