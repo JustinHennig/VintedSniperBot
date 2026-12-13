@@ -112,7 +112,9 @@ class Listing:
     # Filled in by fetch_item_details(): all photos of the listing (large size), main photo first
     photo_urls: list[str] = field(default_factory=list)
     description: str = ""  # Filled in by fetch_item_details()
+    frequent_uploader: bool = False  # seller has Vinted's "Häufige Uploads" badge
     hot: bool = False  # Many likes within the first minute: sent without AI/reseller checks
+    cheap: bool = False  # Below settings.always_send_below_eur: sent without rules
     # Set by the bot loop: AI photo check verdict (None = not checked)
     ki: Optional[dict] = None
 
@@ -445,16 +447,36 @@ def _parse_description(payload: str) -> str:
         text, _ = json.JSONDecoder().raw_decode(payload, idx + len('"description":'))
     except ValueError:
         return ""
-    return text if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        return ""
+    # Long texts are sent as a separate chunk and only referenced here
+    # ("$16b" → "...16b:T67c,<text>", T = length in UTF-8 bytes, hex).
+    if re.fullmatch(r"\$[0-9a-f]+", text):
+        m = re.search(rf"(?<![0-9a-zA-Z]){re.escape(text[1:])}:T([0-9a-f]+),", payload)
+        if not m:
+            return ""
+        size = int(m.group(1), 16)
+        return payload[m.end():m.end() + size].encode("utf-8")[:size].decode("utf-8", "ignore")
+    return text
 
 
 # First blocked keyword found in the given text (description, label text
 # read from the photos), or None. Same matching rules as for the title.
+# A blocked word right after a negation ("kein Stretch", "not skinny",
+# "non stretch", "pas skinny") describes what the item is NOT — no block.
+# Only an intensifier may stand in between ("nicht zu skinny"): any other word
+# would let "ohne Flecken skinny fit" through.
+_NEGATION_RE = re.compile(
+    r"(?:\b(?:kein|keine|keinen|nicht|ohne|no|not|non|pas|sans|senza|sin|niet|geen|zero|0)\b|\bnon-)[\s\-:,]*"
+    r"(?:(?:zu|so|sehr|mehr|super|richtig|wirklich|too|very|really)[\s\-]+)?$")
+
+
 def blocked_keyword_in(text: str, search_config: dict) -> str | None:
     text = (text or "").lower()
     for kw in _keywords(search_config.get("keywords_blocked")):
-        if _keyword_in(kw, text):
-            return kw
+        for m in re.finditer(_keyword_pattern(kw), text):
+            if not _NEGATION_RE.search(text[max(0, m.start() - 25):m.start()]):
+                return kw
     return None
 
 
@@ -470,6 +492,21 @@ _EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF]")
 
 def count_emojis(listing: Listing) -> int:
     return len(_EMOJI_RE.findall(f"{listing.title} {listing.description}"))
+
+
+# Discount for followers/subscribers ("-5 % für Follower", "-5 % pour les personnes
+# abonnées", "sconto 10% per chi mi segue" …) — a typical reseller shop offer.
+# A percentage and a follower word close together (either order), any language.
+_FOLLOWER_WORDS = (r"(?:follow|folg|abonn|abbonat|abo\b|seguid|segue|seguir|segui|volg|obserw|"
+                   r"sledu|subscri|iscritt|inscrit|fan)")
+# 1-2 digit percentage only, so "100% Baumwolle" is no discount
+_DISCOUNT = r"(?<![\d.,])\d{1,2}\s?%"
+_FOLLOWER_DISCOUNT_RE = re.compile(
+    rf"{_DISCOUNT}[^\n]{{0,80}}{_FOLLOWER_WORDS}|{_FOLLOWER_WORDS}[^\n]{{0,80}}{_DISCOUNT}", re.IGNORECASE)
+
+
+def has_follower_discount(listing: Listing) -> bool:
+    return _FOLLOWER_DISCOUNT_RE.search(f"{listing.title}\n{listing.description}") is not None
 
 
 # Photo URLs (800 px) of the item page's own "photos" array, main photo first.
@@ -510,12 +547,19 @@ def _fetch_seller_from_api(listing: Listing) -> None:
 # filters, as each call is an extra request. Returns False if the page
 # couldn't be loaded (logged) — the caller must not treat the listing as
 # checked then, since its age is unknown.
+# Seller badges in the item page's sidebar, e.g. [{"type":"ACTIVE_LISTER"}] =
+# "Häufige Uploads: lädt regelmäßig mindestens 5 Artikel hoch" — a reseller sign.
+_SELLER_BADGES_RE = re.compile(r'"badges":\[([^\]]*)\],"username":"')
+
+
 def fetch_item_details(listing: Listing) -> bool:
     try:
         payload = _rsc_payload(_http_get(listing.url))
         listing.shipping_price, listing.shipping_from = _parse_shipping(payload)
         listing.photo_urls = _parse_photos(payload)
         listing.description = _parse_description(payload)
+        badges = _SELLER_BADGES_RE.search(payload)
+        listing.frequent_uploader = bool(badges and "ACTIVE_LISTER" in badges.group(1))
         upload = _UPLOAD_RE.search(payload)
         if upload:
             listing.age_hours = parse_upload_age(upload.group(1))
@@ -537,6 +581,17 @@ def fetch_item_details(listing: Listing) -> bool:
     except (requests.RequestException, ValueError) as e:
         logger.warning(f"Could not load details for listing {listing.listing_id}: {e}")
         return False
+
+
+# True if the item page says the listing is sold/closed, False if it is still
+# open, None if the page couldn't be loaded (deleted listings included).
+def is_listing_closed(url: str) -> Optional[bool]:
+    try:
+        payload = _rsc_payload(_http_get(url, retries=1))
+    except (requests.RequestException, ValueError):
+        return None
+    m = re.search(r'"is_closed":(true|false)', payload)
+    return None if not m else m.group(1) == "true"
 
 
 # Vinted hands out roughly 600k-850k new listing IDs per hour (measured Nov
@@ -594,6 +649,119 @@ def _keyword_pattern(kw: str) -> str:
     return left + re.escape(kw) + right
 
 
+# ---------------------------------------------------------------------------
+# White background (reseller product shots)
+# ---------------------------------------------------------------------------
+
+# Resellers and shops often post cut-out product shots on a pure white
+# background. Private sellers photograph on the floor, bed or a hanger, where
+# the picture edge is never a flat, almost pure white. So the cover photo's
+# outer border is checked: if nearly all of it is bright, colourless and
+# even, the listing counts as a reseller. Needs Pillow; without it (or if the
+# photo can't be loaded) the check is skipped and never drops a listing.
+_WHITE_MIN = 236        # each RGB channel at least this bright
+_WHITE_MAX_CHROMA = 14  # max(R,G,B) - min(R,G,B): no tinted (beige/grey-blue) walls
+_BORDER = 0.06          # width of the checked border, share of the image size
+
+
+def white_background_share(image_url: str) -> Optional[float]:
+    """Share (0-1) of the cover photo's border that is flat white, None if unknown."""
+    if not image_url:
+        return None
+    try:
+        from io import BytesIO
+        from PIL import Image
+    except ImportError:
+        logger.warning("Pillow not installed — white background check skipped")
+        return None
+    try:
+        r = _get_session().get(image_url, timeout=15)
+        r.raise_for_status()
+        img = Image.open(BytesIO(r.content)).convert("RGB")
+    except Exception as e:
+        logger.debug(f"White background check: photo not loadable ({e})")
+        return None
+
+    img.thumbnail((160, 160))
+    w, h = img.size
+    bw, bh = max(1, round(w * _BORDER)), max(1, round(h * _BORDER))
+    px = img.load()
+    total = white = 0
+    for y in range(h):
+        for x in range(w):
+            if bw <= x < w - bw and bh <= y < h - bh:
+                continue
+            red, green, blue = px[x, y]
+            total += 1
+            if min(red, green, blue) >= _WHITE_MIN and max(red, green, blue) - min(red, green, blue) <= _WHITE_MAX_CHROMA:
+                white += 1
+    return white / total if total else None
+
+
+# ---------------------------------------------------------------------------
+# Seller wardrobe (resellers list many items, often lots of the same brand)
+# ---------------------------------------------------------------------------
+
+_WARDROBE_CACHE_SECONDS = 6 * 3600
+_wardrobe_cache: dict[str, tuple[float, Optional[dict]]] = {}
+_wardrobe_lock = threading.Lock()
+
+
+def seller_wardrobe(seller_id: str) -> Optional[dict]:
+    """The seller's active listings: {"total": n, "brands": {brand_lower: count}}.
+
+    Brands are counted over the newest 96 listings. Cached per seller for 6 h,
+    so a seller with several new listings costs one request. None if unknown
+    (no seller id, request refused) - the caller must not drop the listing then.
+    """
+    if not seller_id:
+        return None
+    now = time.time()
+    with _wardrobe_lock:
+        cached = _wardrobe_cache.get(seller_id)
+        if cached and now - cached[0] < _WARDROBE_CACHE_SECONDS:
+            return cached[1]
+        if len(_wardrobe_cache) > 2000:
+            _wardrobe_cache.clear()
+
+    result = None
+    try:
+        data = json.loads(_http_get(
+            f"{BASE_URL}/api/v2/wardrobe/{seller_id}/items?page=1&per_page=96&order=newest_first", retries=1))
+        items = data.get("items") or []
+        total = (data.get("pagination") or {}).get("total_entries")
+        brands: dict[str, int] = {}
+        for item in items:
+            brand = (item.get("brand_title") or (item.get("brand_dto") or {}).get("title") or "").strip().lower()
+            if brand:
+                brands[brand] = brands.get(brand, 0) + 1
+        result = {"total": int(total) if total is not None else len(items), "brands": brands}
+    except (requests.RequestException, ValueError, TypeError, AttributeError) as e:
+        logger.info(f"Wardrobe of seller {seller_id} not available: {e}")
+
+    with _wardrobe_lock:
+        _wardrobe_cache[seller_id] = (now, result)
+    return result
+
+
+# Reason string if the seller's wardrobe looks like a reseller's, else None.
+def wardrobe_reseller_reason(listing: Listing, settings: dict) -> Optional[str]:
+    max_items = settings.get("seller_max_items", 40)
+    max_brand = settings.get("seller_max_same_brand", 5)
+    if not (max_items or max_brand):
+        return None
+    wardrobe = seller_wardrobe(listing.seller_id)
+    if not wardrobe:
+        return None
+    if max_items and wardrobe["total"] >= max_items:
+        return f"Reseller ({wardrobe['total']} Artikel im Kleiderschrank)"
+    brand = listing.brand.strip().lower()
+    count = wardrobe["brands"].get(brand, 0) if brand else 0
+    if max_brand and count >= max_brand:
+        return f"Reseller ({count}x {listing.brand} im Kleiderschrank)"
+    return None
+
+
 # Cleans a configured keyword list: strips whitespace and drops empty entries
 # (an empty keyword would match everything — or crash the pattern builder).
 def _keywords(values) -> list[str]:
@@ -632,6 +800,11 @@ def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
         if not _keyword_in(kw, text):
             return False, f"Pflicht-Keyword fehlt: '{kw}'"
 
+    # keywords_any: at least one of them must occur (e.g. a list of models)
+    keywords_any = _keywords(search_config.get("keywords_any"))
+    if keywords_any and not any(_keyword_in(kw, text) for kw in keywords_any):
+        return False, "Keins der gewünschten Modelle im Titel"
+
     for kw in keywords_blocked:
         if _keyword_in(kw, text):
             return False, f"Gesperrtes Keyword: '{kw}'"
@@ -654,11 +827,15 @@ def preferred_keywords(listing: Listing, search_config: dict) -> list[str]:
 #     the search's max_price.
 # Returns (is_good, reason_string).
 def check_item_details(listing: Listing, search_config: dict, max_age_hours: float,
-                       price_tolerance: float = 0) -> tuple[bool, str]:
+                       price_tolerance: float = 0, item_price_only: bool = False) -> tuple[bool, str]:
     if max_age_hours and listing.age_hours is not None and listing.age_hours > max_age_hours:
         return False, f"Zu alt: vor {listing.age_hours:g} h hochgeladen (Max: {max_age_hours:g} h)"
 
     max_price = search_config.get("max_price", 0)
+    # item_price_only: only the seller's price counts (already checked against
+    # max_price in is_good_deal), shipping and buyer protection are ignored.
+    if item_price_only:
+        return True, "Passt allen Kriterien"
     base = listing.total_price if listing.total_price is not None else listing.price
     if max_price and base is not None:
         total = base + (listing.shipping_price or 0)

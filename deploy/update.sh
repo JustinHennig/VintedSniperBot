@@ -45,6 +45,13 @@ main() {
         .venv/bin/pip install --quiet -r requirements.txt
     fi
 
+    # Broken code must not replace the running bot: the old process keeps
+    # running (its code is already loaded) and the update is retried next run.
+    if ! .venv/bin/python selftest.py; then
+        echo "$(date '+%F %T'): selftest failed — bot not restarted"
+        exit 1
+    fi
+
     sudo systemctl restart vintedbot
     mkdir -p data
     echo "$remote" > "$state"

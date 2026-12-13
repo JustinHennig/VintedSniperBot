@@ -21,7 +21,7 @@ _paused_lock = threading.Lock()
 
 
 # Normalizes tg_config["chat_id"] (single id or list) into a list of strings.
-def _chat_ids(tg_config: dict) -> list[str]:
+def configured_chat_ids(tg_config: dict) -> list[str]:
     raw = tg_config.get("chat_id", [])
     ids = raw if isinstance(raw, list) else [raw]
     return [str(c) for c in ids if c]
@@ -64,7 +64,7 @@ def is_chat_paused(chat_id: str) -> bool:
 def active_chat_ids(tg_config: dict) -> list[str]:
     with _paused_lock:
         paused = _load_paused()
-    return [c for c in _chat_ids(tg_config) if c not in paused]
+    return [c for c in configured_chat_ids(tg_config) if c not in paused]
 
 
 # Calls a Bot API method (sendMessage, sendPhoto) once per chat id.
@@ -93,7 +93,7 @@ def send_telegram_message(tg_config: dict, body: str, reply_markup: dict | None 
     payload = {"text": body}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
-    return not _send_each(tg_config["bot_token"], "sendMessage", _chat_ids(tg_config), payload)
+    return not _send_each(tg_config["bot_token"], "sendMessage", configured_chat_ids(tg_config), payload)
 
 
 # Sends a Telegram photo message with caption via the Bot API.
@@ -102,7 +102,7 @@ def send_telegram_photo(tg_config: dict, image_url: str, caption: str, reply_mar
     payload = {"photo": image_url, "caption": caption[:1024]}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
-    return not _send_each(tg_config["bot_token"], "sendPhoto", _chat_ids(tg_config), payload, logging.WARNING)
+    return not _send_each(tg_config["bot_token"], "sendPhoto", configured_chat_ids(tg_config), payload, logging.WARNING)
 
 
 # Formats a euro amount the German way: 12.5 → "12,50 €".
@@ -171,6 +171,9 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
         lines[0] = f"⚡ {lines[0]}"
         secs = f"{listing.age_hours * 3600:.0f} Sek." if listing.age_hours is not None else "der ersten Minute"
         lines.append(f"⚡ HOT: {listing.favourite_count} Likes nach {secs} — sofort geschickt, ohne Regeln & KI")
+    if listing.cheap:
+        lines[0] = f"💸 {lines[0]}"
+        lines.append("💸 Sehr günstig — ohne Regeln & KI geschickt")
     lines.extend(ki_lines(listing.ki))
     lines.extend(analyse_lines(getattr(listing, "analyse", None)))
     if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
@@ -216,19 +219,3 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
 
     return len(missing) < len(recipients)
 
-
-# Sends a startup confirmation Telegram message.
-def send_startup_message(tg_config: dict, search_names: list[str]) -> None:
-    names_str = ", ".join(search_names)
-    send_telegram_message(tg_config, f"✅ Vinted Bot gestartet\nAktive Suchen: {names_str}")
-
-
-# Checks that all required Telegram config fields are present.
-def validate_telegram_config(tg_config: dict) -> bool:
-    required = ["bot_token", "chat_id"]
-    for field in required:
-        if not tg_config.get(field):
-            logger.error(f"Telegram config fehlt: '{field}' in config.json unter 'telegram' eintragen.")
-            return False
-    logger.info("Telegram config OK.")
-    return True

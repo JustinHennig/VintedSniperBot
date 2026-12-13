@@ -34,7 +34,7 @@ DEFAULT_MODEL = "gemini-flash-lite-latest"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 MAX_LISTING_PHOTOS = 3
-MAX_REFERENCE_PHOTOS = 12
+MAX_REFERENCE_PHOTOS = 16
 # Free tier allows only a few requests per minute: keep calls spaced out.
 MIN_SECONDS_BETWEEN_CALLS = 6
 # A search thread waits at most this long for its turn, then sends without check
@@ -78,14 +78,19 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
 - fit: "baggy", "straight", "bootcut", "flared", "slim", "skinny" oder "unbekannt". "skinny": das Bein liegt am
   Unterschenkel eng an oder läuft zum Saum deutlich schmaler zu als am Knie (Röhre / Tapered-Slim). "straight" nur,
   wenn die Beinweite vom Knie bis zum Saum gleich bleibt und locker sitzt.
-- zu_kaputt: true, wenn die Hose zu stark beschädigt ist: große Löcher/Risse, abgeschnittene oder stark ausgefranste
-  Säume, nachträglich eingesetzte Reißverschlüsse oder andere DIY-Umbauten, dazu eine flache, langweilige Waschung.
-  Leichtes, typisches Y2K-Distressing ab Werk zählt NICHT als zu kaputt.
-- studio_foto: true, wenn die Inseratsfotos wie von einem Reseller/Shop aussehen: einheitlicher Studio- oder
-  Fotohintergrund (glatte graue/weiße Fläche, Fotohintergrund-Papier), professionelle Beleuchtung, gestylte
-  Outfit-Kombinationen mehrerer Teile, Collagen oder Wasserzeichen. false bei normalen privaten Fotos
-  (Boden, Bett, Kleiderbügel an Tür/Schrank, Wohnung im Hintergrund). Die Referenzbilder zeigen nur den
-  gesuchten Kleidungsstil — ihr Fotohintergrund spielt für die Bewertung keine Rolle.
+- zu_kaputt: true NUR, wenn die Hose wirklich kaputt/zerstört wirkt: riesige Löcher oder Risse über große Teile
+  des Beins, abgeschnittene Beine, nachträglich eingesetzte Reißverschlüsse oder andere DIY-Umbauten.
+  Distressed-Optik, ein paar Löcher oder Risse, Abnutzung und ausgefranste Säume sind KEIN Grund für zu_kaputt –
+  das ist gewollter Y2K-Stil. Im Zweifel false.
+- studio_foto: true nur bei EINDEUTIGEN Shop-/Reseller-Merkmalen: Wasserzeichen oder Shop-Logo im Bild,
+  Collagen mit Text/Grafiken, gestylte Outfit-Kombinationen mehrerer Kleidungsstücke zusammen, oder
+  professionelles Studio-Setup (Softbox-Licht, Fotohintergrund-Papier mit Hohlkehle) bei ALLEN Fotos.
+  Ein grauer/weißer Hintergrund, ein Teppich, eine Wand oder ein noch hängendes Etikett allein reichen NICHT —
+  im Zweifel false. Die Referenzbilder zeigen nur den gesuchten Kleidungsstil — ihr Fotohintergrund spielt
+  für die Bewertung keine Rolle.
+- weisser_hintergrund: true, wenn das ERSTE Foto (Titelbild) das Teil auf reinweißem, leerem Hintergrund zeigt:
+  freigestellt/ausgeschnitten wie in einem Onlineshop oder Katalog (kein Boden, keine Wand, kein Bett, kein
+  Schatten-Umfeld erkennbar). Ein weißes Laken, eine weiße Wand oder ein heller Boden mit sichtbarer Struktur zählen nicht.
 - getragen_titelbild: true, wenn das ERSTE Foto des Inserats (Titelbild) das Teil angezogen zeigt — an einer Person
   (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
 - etikett: alle Wörter zu Schnitt, Passform und Material, die auf Etiketten, Labels oder Hangtags in den Fotos
@@ -99,11 +104,15 @@ _JACKE_PROMPT = """Du prüfst eine Jacke aus einem Vinted-Inserat (Titel: "{titl
 - fell_innen: true, wenn innen Fell/Teddy/Sherpa-Futter zu sehen ist
 - fellkragen: true, wenn ein Fellkragen oder Fellrand an der Kapuze zu sehen ist
 - erkennbar: false, wenn die Fotos weder das Innere noch Kragen/Kapuze ausreichend zeigen
-- studio_foto: true, wenn die Inseratsfotos wie von einem Reseller/Shop aussehen: einheitlicher Studio- oder
-  Fotohintergrund (glatte graue/weiße Fläche, Fotohintergrund-Papier), professionelle Beleuchtung, gestylte
-  Outfit-Kombinationen mehrerer Teile, Collagen oder Wasserzeichen. false bei normalen privaten Fotos
-  (Boden, Bett, Kleiderbügel an Tür/Schrank, Wohnung im Hintergrund). Die Referenzbilder zeigen nur den
-  gesuchten Kleidungsstil — ihr Fotohintergrund spielt für die Bewertung keine Rolle.
+- studio_foto: true nur bei EINDEUTIGEN Shop-/Reseller-Merkmalen: Wasserzeichen oder Shop-Logo im Bild,
+  Collagen mit Text/Grafiken, gestylte Outfit-Kombinationen mehrerer Kleidungsstücke zusammen, oder
+  professionelles Studio-Setup (Softbox-Licht, Fotohintergrund-Papier mit Hohlkehle) bei ALLEN Fotos.
+  Ein grauer/weißer Hintergrund, ein Teppich, eine Wand oder ein noch hängendes Etikett allein reichen NICHT —
+  im Zweifel false. Die Referenzbilder zeigen nur den gesuchten Kleidungsstil — ihr Fotohintergrund spielt
+  für die Bewertung keine Rolle.
+- weisser_hintergrund: true, wenn das ERSTE Foto (Titelbild) das Teil auf reinweißem, leerem Hintergrund zeigt:
+  freigestellt/ausgeschnitten wie in einem Onlineshop oder Katalog (kein Boden, keine Wand, kein Bett, kein
+  Schatten-Umfeld erkennbar). Ein weißes Laken, eine weiße Wand oder ein heller Boden mit sichtbarer Struktur zählen nicht.
 - getragen_titelbild: true, wenn das ERSTE Foto des Inserats (Titelbild) das Teil angezogen zeigt — an einer Person
   (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
 - kurz: max. 8 Wörter auf Deutsch
@@ -116,11 +125,15 @@ große, auffällige Vintage-/Athletic-Prints mit Schriftzug, Zahlen, Logos oder 
 schlichte Farbblöcke, Streifen, Camouflage, Blumen-/Allover-Muster, Tie-Dye oder einfarbige Teile.
 - fell: true, wenn Fell-/Teddy-/Sherpa-Futter zu sehen ist
 - guter_print: true, wenn ein guter Print im obigen Sinn zu sehen ist
-- studio_foto: true, wenn die Inseratsfotos wie von einem Reseller/Shop aussehen: einheitlicher Studio- oder
-  Fotohintergrund (glatte graue/weiße Fläche, Fotohintergrund-Papier), professionelle Beleuchtung, gestylte
-  Outfit-Kombinationen mehrerer Teile, Collagen oder Wasserzeichen. false bei normalen privaten Fotos
-  (Boden, Bett, Kleiderbügel an Tür/Schrank, Wohnung im Hintergrund). Die Referenzbilder zeigen nur den
-  gesuchten Kleidungsstil — ihr Fotohintergrund spielt für die Bewertung keine Rolle.
+- studio_foto: true nur bei EINDEUTIGEN Shop-/Reseller-Merkmalen: Wasserzeichen oder Shop-Logo im Bild,
+  Collagen mit Text/Grafiken, gestylte Outfit-Kombinationen mehrerer Kleidungsstücke zusammen, oder
+  professionelles Studio-Setup (Softbox-Licht, Fotohintergrund-Papier mit Hohlkehle) bei ALLEN Fotos.
+  Ein grauer/weißer Hintergrund, ein Teppich, eine Wand oder ein noch hängendes Etikett allein reichen NICHT —
+  im Zweifel false. Die Referenzbilder zeigen nur den gesuchten Kleidungsstil — ihr Fotohintergrund spielt
+  für die Bewertung keine Rolle.
+- weisser_hintergrund: true, wenn das ERSTE Foto (Titelbild) das Teil auf reinweißem, leerem Hintergrund zeigt:
+  freigestellt/ausgeschnitten wie in einem Onlineshop oder Katalog (kein Boden, keine Wand, kein Bett, kein
+  Schatten-Umfeld erkennbar). Ein weißes Laken, eine weiße Wand oder ein heller Boden mit sichtbarer Struktur zählen nicht.
 - getragen_titelbild: true, wenn das ERSTE Foto des Inserats (Titelbild) das Teil angezogen zeigt — an einer Person
   (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
 - kurz: max. 8 Wörter auf Deutsch
@@ -141,9 +154,10 @@ _SCHEMAS = {
             "fit": {"type": "STRING", "enum": ["baggy", "straight", "bootcut", "flared", "slim", "skinny", "unbekannt"]},
             "studio_foto": {"type": "BOOLEAN"},
             "getragen_titelbild": {"type": "BOOLEAN"},
+            "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "kurz"],
+        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
     "jacke": {
         "type": "OBJECT",
@@ -153,9 +167,10 @@ _SCHEMAS = {
             "erkennbar": {"type": "BOOLEAN"},
             "studio_foto": {"type": "BOOLEAN"},
             "getragen_titelbild": {"type": "BOOLEAN"},
+            "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["fell_innen", "fellkragen", "erkennbar", "studio_foto", "getragen_titelbild", "kurz"],
+        "required": ["fell_innen", "fellkragen", "erkennbar", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
     "hoodie": {
         "type": "OBJECT",
@@ -164,9 +179,10 @@ _SCHEMAS = {
             "guter_print": {"type": "BOOLEAN"},
             "studio_foto": {"type": "BOOLEAN"},
             "getragen_titelbild": {"type": "BOOLEAN"},
+            "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["fell", "guter_print", "studio_foto", "getragen_titelbild", "kurz"],
+        "required": ["fell", "guter_print", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
 }
 
@@ -368,10 +384,17 @@ def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | N
         return None
     if verdict.get("studio_foto"):
         return "KI: Reseller (Studio-Fotos)"
+    if verdict.get("weisser_hintergrund"):
+        return "KI: Reseller (Titelbild auf weißem Hintergrund)"
     if verdict.get("getragen_titelbild"):
         return "KI: Reseller (getragenes Titelbild)"
     if verdict["typ"] == "jeans" and verdict.get("fit") == "skinny":
         return "KI: Skinny-Jeans"
+    # No visible wash (plain, uniform denim) is never sent — not even for good models
+    min_wash = (settings or {}).get("min_waschung", 0)
+    if verdict["typ"] == "jeans" and min_wash and verdict.get("y2k_score") is not None \
+            and verdict["y2k_score"] < min_wash:
+        return f"KI: keine/zu schlichte Waschung ({verdict['y2k_score']}/10, Minimum {min_wash})"
     min_total = (settings or {}).get("min_gesamt", 7.5)
     if verdict["typ"] == "jeans" and verdict.get("gesamt") is not None and verdict["gesamt"] < min_total:
         return (f"KI: Gesamt {verdict['gesamt']:g}/10 unter Minimum {min_total:g} "

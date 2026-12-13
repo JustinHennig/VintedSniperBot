@@ -73,12 +73,26 @@
     "price_tolerance_eur": 0,
     "max_hashtags": 3,
     "max_emojis": 5,
+    "white_background_share": 0.6,
+    "seller_max_items": 40,
+    "seller_max_same_brand": 5,
     "vintage_shop_min_reviews": 100,
     "min_gesamt": 7.5,
     "hot_min_likes": 2,
+    "always_send_below_eur": 5,
+    "keywords_blocked_jeans": [],
     "hot_max_age_minutes": 1,
     "seen_listings_file": "data/seen_listings.json",
-    "log_file": "logs/bot.log"
+    "log_file": "logs/bot.log",
+    "ziel_pro_stunde": 0,
+    "min_gesamt_untergrenze": 2,
+    "min_gesamt_obergrenze": 9.5,
+    "nur_artikelpreis": false,
+    "verkaeufer_gesperrt": [],
+    "haeufige_uploads_filtern": false,
+    "schnell_verkauft_minuten": 0,
+    "min_waschung": 0,
+    "hot_stufen": []
   },
   "telegram": {}
 }
