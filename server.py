@@ -25,10 +25,11 @@ from bot.main import (
     project_path,
     run_all_searches,
     save_seen_listings,
+    search_name,
     setup_logging,
 )
 from bot.feedback import add_feedback, all_feedback, upload_pending
-from bot.notifier import is_chat_paused, send_telegram_message, set_chat_paused
+from bot.notifier import configured_chat_ids, is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
 from bot import funde
 from zentrale.web import bp as zentrale_bp
@@ -40,6 +41,16 @@ app = Flask(
     static_url_path="/static",
 )
 app.register_blueprint(zentrale_bp)  # Listing-Zentrale: /zentrale/ and /api/zentrale/...
+
+
+# The dashboard has no login, so at least no other website may trigger its
+# POST endpoints (stop, clear …) through the browser of someone on the network.
+@app.before_request
+def _same_origin_posts_only():
+    origin = request.headers.get("Origin")
+    if request.method == "POST" and origin and origin != request.host_url.rstrip("/"):
+        return jsonify({"ok": False, "error": "Cross-origin request refused"}), 403
+
 
 # ---------------------------------------------------------------------------
 # Shared state
@@ -154,7 +165,11 @@ def _start_bot() -> bool:
     global _bot_thread
     with _lock:
         if _state["running"]:
-            return False
+            if not _stop_event.is_set():
+                return False
+            # Stopped a moment ago but the loop hasn't ended yet: cancel the stop
+            _stop_event.clear()
+            return True
         _state["running"] = True
 
     _stop_event.clear()
@@ -216,7 +231,7 @@ def api_searches():
         searches = _config.get("searches", [])
     result = [
         {
-            "name": s.get("name", s.get("query", "?")),
+            "name": search_name(s),
             "min_price": s.get("min_price", 0),
             "max_price": s.get("max_price", 0),
             "enabled": s.get("enabled", True),
@@ -276,14 +291,6 @@ def _update_config_response(change: Callable[[dict], dict]):
         return jsonify({"ok": False, "error": str(exc)}), 500
 
 
-# Exact-name lookup of a search entry (the dashboard sends the name as shown).
-def _search_by_name(config: dict, name: str) -> dict:
-    for s in config.get("searches", []):
-        if s.get("name") == name:
-            return s
-    raise _ConfigAbort("Search not found", 404)
-
-
 # Stores a price as int when it's a whole number (12.0 → 12), else rounded to cents.
 def _clean_price(value: float):
     return int(value) if float(value).is_integer() else round(value, 2)
@@ -298,11 +305,23 @@ def api_searches_toggle():
         return jsonify({"ok": False, "error": "name required"}), 400
 
     def change(config):
-        s = _search_by_name(config, name)
+        s = _require_search(config, name)
         s["enabled"] = not s.get("enabled", True)
         return {"name": name, "enabled": s["enabled"]}
 
     return _update_config_response(change)
+
+
+# Adds a search from a Vinted catalog link: {"url": "...", "name": "..."}.
+# Same as sending the link via Telegram; the search is picked up in the next cycle.
+@app.route("/api/searches/add", methods=["POST"])
+def api_searches_add():
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    if not CATALOG_URL_RE.search(url):
+        return jsonify({"ok": False, "error": "Vinted catalog link required"}), 400
+    reply = _add_search_from_link(url, f"{data.get('name') or ''} {url}")
+    return jsonify({"ok": reply.startswith("➕"), "message": reply})
 
 
 # Updates min_price and/or max_price for a search by name and persists the change to config.json.
@@ -328,7 +347,7 @@ def api_searches_price():
         return jsonify({"ok": False, "error": "min_price or max_price required"}), 400
 
     def change(config):
-        s = _search_by_name(config, name)
+        s = _require_search(config, name)
         new_min = updates.get("min_price", s.get("min_price", 0))
         new_max = updates.get("max_price", s.get("max_price", 0))
         if new_max and new_min > new_max:
@@ -464,17 +483,12 @@ def _save_feedback(reply_config: dict, chat_id: str, sender: str, text: str, rep
         send_telegram_message(reply_config, f"📝 Notiert — Vorschlag{about} gespeichert.")
 
 
-def _allowed_chat_ids(tg_config: dict) -> set[str]:
-    raw = tg_config.get("chat_id", [])
-    ids = raw if isinstance(raw, list) else [raw]
-    return {str(c) for c in ids if c}
-
-
-# Case-insensitive lookup of a search entry by name in the given config.
+# Case-insensitive lookup of a search entry by name (or query, for a search
+# without name — the name the dashboard and the logs show).
 def _find_search(config: dict, name: str) -> Optional[dict]:
     name_low = name.strip().lower()
     for s in config.get("searches", []):
-        if s.get("name", "").lower() == name_low:
+        if search_name(s).lower() == name_low:
             return s
     return None
 
@@ -483,7 +497,7 @@ def _find_search(config: dict, name: str) -> Optional[dict]:
 def _require_search(config: dict, name: str) -> dict:
     s = _find_search(config, name)
     if s is None:
-        raise _ConfigAbort(f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen.")
+        raise _ConfigAbort(f"Suche '{name}' nicht gefunden. Schreib 'liste' für alle Suchen.", 404)
     return s
 
 
@@ -512,7 +526,7 @@ _KEYWORD_CMDS = {
 def _format_keywords(s: dict) -> str:
     blocked = ", ".join(s.get("keywords_blocked") or []) or "—"
     preferred = ", ".join(s.get("keywords_preferred") or []) or "—"
-    return f"'{s['name']}'\n🚫 Gesperrt: {blocked}\n⭐ Bevorzugt: {preferred}"
+    return f"'{search_name(s)}'\n🚫 Gesperrt: {blocked}\n⭐ Bevorzugt: {preferred}"
 
 
 # Adds or removes blocked/preferred keywords of a search and returns the reply.
@@ -547,7 +561,7 @@ def _format_search_list() -> str:
     with _lock:
         searches = _config.get("searches", [])
         lines = [
-            f"{'✅' if s.get('enabled', True) else '⏸️'} {s.get('name', '?')}: "
+            f"{'✅' if s.get('enabled', True) else '⏸️'} {search_name(s)}: "
             f"{s.get('min_price', 0)}–{s.get('max_price', 0)} EUR"
             for s in searches
         ]
@@ -592,7 +606,7 @@ def _telegram_poll_loop() -> None:
 
         # Read the allowed chats only now, after the long poll: credentials.json
         # may have been reloaded with a new recipient while we were waiting.
-        allowed = _allowed_chat_ids(_config.get("telegram", {}))
+        allowed = set(configured_chat_ids(_config.get("telegram", {})))
 
         for update in data.get("result", []):
             offset = update["update_id"] + 1
@@ -614,7 +628,7 @@ def _add_search_from_link(url: str, raw_text: str) -> str:
         return "Der Link enthält weder Suchbegriff noch Filter — bitte auf Vinted erst eine Suche einstellen."
 
     def change(config):
-        existing = {s.get("name", "").lower() for s in config.get("searches", [])}
+        existing = {search_name(s).lower() for s in config.get("searches", [])}
         base = raw_text.replace(url, " ").strip(" \n-–:") or search["query"].title() or "Vinted-Suche"
         name, n = base, 2
         while name.lower() in existing:
@@ -712,7 +726,7 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
         def change(config):
             s = _require_search(config, name)
             s["enabled"] = enable
-            return f"✅ '{s['name']}' aktiviert." if enable else f"⏸️ '{s['name']}' deaktiviert."
+            return f"✅ '{search_name(s)}' aktiviert." if enable else f"⏸️ '{search_name(s)}' deaktiviert."
 
         send_telegram_message(reply_config, _update_config_reply(change))
     elif text.split(maxsplit=1)[0] in ("löschen", "loeschen", "entfernen") and len(text.split(maxsplit=1)) == 2:
@@ -723,16 +737,16 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
             config["searches"].remove(s)
             # The link restores the search's Vinted filters if it is sent back
             reply = (
-                f"🗑️ '{s['name']}' gelöscht.\n\n"
+                f"🗑️ '{search_name(s)}' gelöscht.\n\n"
                 f"Versehentlich? Zum Wiederherstellen diese Nachricht schicken:\n"
-                f"{s['name']} {build_search_url(s)}"
+                f"{search_name(s)} {build_search_url(s)}"
             )
             lost = [k for k in ("keywords_required", "keywords_blocked", "keywords_preferred") if s.get(k)]
             if lost:
                 reply += f"\n\n(Nicht im Link enthalten, müsste neu gesetzt werden: {', '.join(lost)})"
             for key, cmd in (("keywords_blocked", "sperren"), ("keywords_preferred", "bevorzugen")):
                 if s.get(key):
-                    reply += f"\n{cmd} {s['name']}: {', '.join(s[key])}"
+                    reply += f"\n{cmd} {search_name(s)}: {', '.join(s[key])}"
             return reply
 
         send_telegram_message(reply_config, _update_config_reply(change))
@@ -749,7 +763,7 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
                     raise _ConfigAbort(f"Min ({min_price} €) darf nicht größer als Max ({max_price} €) sein.")
                 s = _require_search(config, name)
                 s["min_price"], s["max_price"] = min_price, max_price
-                return f"💰 '{s['name']}': {min_price}–{max_price} EUR"
+                return f"💰 '{search_name(s)}': {min_price}–{max_price} EUR"
 
             send_telegram_message(reply_config, _update_config_reply(change))
     elif (kw_cmd := _KEYWORD_CMD_RE.match(text)):
@@ -771,7 +785,7 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
 if __name__ == "__main__":
     _config = load_config()
     settings = _config.get("settings", {})
-    setup_logging(settings.get("log_file", "bot.log"))
+    setup_logging(settings.get("log_file", "logs/bot.log"))
 
     _seen = load_seen_listings(settings.get("seen_listings_file", "seen_listings.json"))
     _state["interval"] = parse_interval(settings.get("check_interval_minutes", 5))

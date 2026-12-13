@@ -66,11 +66,11 @@ pip install -r requirements.txt
 python server.py                # Dashboard: http://localhost:5001
 ```
 
-Vorher `credentials.json` mit einem eigenen Test-Bot anlegen (siehe README). Es gibt keine automatisierten Tests — Änderungen durch einen echten Lauf prüfen und `logs/bot.log` ansehen. Für Parser-Änderungen hilft es, eine Katalogseite einmal als HTML zu speichern und `parse_catalog_html` direkt darauf aufzurufen.
+Vorher `credentials.json` mit einem eigenen Test-Bot anlegen (siehe README). `python selftest.py` prüft ohne Netzwerk, ob alles importierbar ist und die Parser stimmen; `deploy/update.sh` führt es vor jedem Neustart auf dem Pi aus und startet bei einem Fehler nicht neu. Neue Parser-/Filterlogik dort mit einem `assert` absichern. Alles andere durch einen echten Lauf prüfen und `logs/bot.log` ansehen. Für Parser-Änderungen hilft es, eine Katalogseite einmal als HTML zu speichern und `parse_catalog_html` direkt darauf aufzurufen.
 
 ## Konventionen
 
 - Code-Kommentare und Log-Meldungen auf Englisch; alles, was Nutzer sehen (Telegram-Antworten, Dashboard), auf Deutsch.
 - Commit-Messages auf Deutsch, kurz und beschreibend.
-- Abhängigkeiten minimal halten (aktuell nur `requests`, `schedule`, `flask`) — der Bot läuft auf einem Raspberry Pi.
+- Abhängigkeiten minimal halten (aktuell nur `requests`, `flask`, `Pillow`) — der Bot läuft auf einem Raspberry Pi.
 - Schwere Pakete für die Bildbearbeitung (opencv, rembg) nur in `requirements-app.txt` und nur lazy importieren — der Pi installiert sie nicht.
