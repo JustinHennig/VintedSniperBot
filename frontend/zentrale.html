@@ -88,7 +88,7 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .chart svg{display:block;width:100%;height:auto;overflow:visible}
 .chart .grid{stroke:var(--line);stroke-width:1}
 .chart .axis{fill:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}
-.chart .s1{--c:light-dark(#257de0,#338ced)}.chart .s2{--c:light-dark(#f47230,#e76624)}
+.chart .s1{--c:var(--acc)}.chart .s2{--c:var(--ok)}
 .legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin:2px 0 8px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .tip{position:fixed;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;box-shadow:0 4px 14px #0002;z-index:9;display:none;white-space:nowrap}
@@ -123,6 +123,8 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .msg .txt a{color:inherit}
 .msg .time{font-size:11px;opacity:.6;text-align:right;padding:0 12px 6px}
 .msg .act{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:34px 16px;text-align:center;cursor:pointer;background:var(--soft);margin-bottom:10px}
+.drop.over{border-color:var(--acc);background:var(--card)}
 </style>
 </head>
 <body>
@@ -384,8 +386,11 @@ function fotosView(){
   let h = `<h2 class="sec">Fotos bearbeiten</h2>
   <p class="hint">Fotos in der Reihenfolge wählen, wie sie ins Inserat sollen (oder eine ZIP). Den Zettel mit den Maßen einfach mit reinlegen: die KI liest ihn und lässt ihn aus den Bildern weg.</p>
   <div class="panel" style="max-width:640px">
-    <label>Fotos oder ZIP<br><input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)"></label>
-    <p class="hint" id="fotoCount">${fotoFiles.length ? fotoFiles.length + ' Datei(en) gewählt' : ''}</p>
+    <div class="drop" id="fotoDrop" onclick="document.getElementById('fotoIn').click()"
+      ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="fotoDrop(event)">
+      <b>Fotos oder ZIP hierher ziehen</b><br><span class="hint">oder klicken zum Auswählen</span>
+      <div class="hint" id="fotoCount">${fotoCountText()}</div></div>
+    <input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)" style="display:none">
     <label>Name (z. B. Diesel Zavor)<br><input id="fotoName" placeholder="Marke Modell"></label>
     <label>Oder zu vorhandenem Artikel ohne Fotos<br><select id="fotoItem"><option value="">– neuer Artikel –</option>
       ${open.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select></label>
@@ -401,7 +406,17 @@ function fotosView(){
   }
   return h;
 }
-window.fotoPick = el => { fotoFiles = [...el.files]; document.getElementById('fotoCount').textContent = fotoFiles.length + ' Datei(en) gewählt'; };
+const FOTO_OK = /\.(jpe?g|png|webp|heic|zip)$/i;
+function fotoCountText(){ return fotoFiles.length ? `${fotoFiles.length} Datei(en): ${fotoFiles.map(f => esc(f.name)).join(', ')} <a href="#" onclick="event.stopPropagation();fotoFiles=[];render();return false">leeren</a>` : ''; }
+function fotoAdd(list){
+  const add = [...list].filter(f => FOTO_OK.test(f.name)).sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
+  if (!add.length) { toast('Nur Fotos (JPG, PNG, HEIC) oder eine ZIP'); return; }
+  fotoFiles = fotoFiles.concat(add); document.getElementById('fotoCount').innerHTML = fotoCountText();
+}
+window.fotoPick = el => { fotoAdd(el.files); el.value = ''; };
+window.fotoDrop = ev => { ev.preventDefault(); document.getElementById('fotoDrop').classList.remove('over'); fotoAdd(ev.dataTransfer.files); };
+// a file dropped next to the drop zone must not open it in the window
+window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', e => e.preventDefault());
 window.fotoStart = async btn => {
   if (!fotoFiles.length) { toast('Erst Fotos wählen'); return; }
   const fd = new FormData();
@@ -586,7 +601,7 @@ function weekChart(sold){
       `<rect x="${L + i*slot}" y="${T}" width="${slot}" height="${H-T-B}" fill="transparent" onmousemove="showTip(event, this.dataset.t)" onmouseleave="hideTip()" data-t="${esc(tip)}"/>`; }).join('');
   return s + '</svg>';
 }
-const legend = () => `<div class="legend"><span><i style="background:light-dark(#257de0,#338ced)"></i>Umsatz</span><span><i style="background:light-dark(#f47230,#e76624)"></i>Gewinn</span></div>`;
+const legend = () => `<div class="legend"><span><i style="background:var(--acc)"></i>Umsatz</span><span><i style="background:var(--ok)"></i>Gewinn</span></div>`;
 function statsView(){
   const sold = items.filter(i => i.sold).sort((a,b) => String(b.sold.date).localeCompare(String(a.sold.date)));
   const active = items.filter(i => !i.sold);
