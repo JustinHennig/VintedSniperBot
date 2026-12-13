@@ -68,8 +68,10 @@ def active_chat_ids(tg_config: dict) -> list[str]:
 
 
 # Calls a Bot API method (sendMessage, sendPhoto) once per chat id.
-# Returns the chat ids it failed for.
-def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, level: int = logging.ERROR) -> list[str]:
+# Returns the chat ids it failed for; (chat id, message id) of each sent
+# message is appended to `sent` if given.
+def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, level: int = logging.ERROR,
+               sent: list | None = None) -> list[str]:
     failed = []
     for chat_id in chat_ids:
         try:
@@ -81,6 +83,8 @@ def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, leve
             if response.status_code != 200:
                 logger.log(level, f"Telegram {method} failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
                 failed.append(chat_id)
+            elif sent is not None:
+                sent.append((chat_id, response.json()["result"]["message_id"], method == "sendPhoto"))
         except requests.RequestException as e:
             logger.log(level, f"Telegram {method} request failed for {chat_id}: {e}")
             failed.append(chat_id)
@@ -191,12 +195,12 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
 # Sends a Telegram notification for a new listing, with photo if available,
 # to every recipient that hasn't paused notifications. Recipients the photo
 # couldn't be sent to get it as text — only those, so nobody gets it twice.
-# Returns True if at least one recipient got the listing.
-def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> bool:
+# Returns the sent messages [(chat id, message id, is photo)]; empty = nobody got it.
+def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> list:
     recipients = active_chat_ids(tg_config)
     if not recipients:
         logger.info(f"Listing {listing.listing_id} not sent — all recipients paused")
-        return False
+        return []
     token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
@@ -204,20 +208,37 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     extra = {"reply_markup": {"inline_keyboard": [bewertung.buttons(listing.listing_id)]}}
     bewertung.remember_sent(listing, search_name)
 
-    missing = recipients
+    missing, sent = recipients, []
     if listing.image_url:
         payload = {"photo": listing.image_url, "caption": body[:1024], **extra}
-        missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
+        missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING, sent)
         if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")
         if missing:
             logger.warning(f"Photo send failed for {listing.listing_id} to {', '.join(missing)}, falling back to text")
 
     if missing:
-        text_failed = _send_each(token, "sendMessage", missing, {"text": body, **extra})
+        text_failed = _send_each(token, "sendMessage", missing, {"text": body, **extra}, sent=sent)
         if len(text_failed) < len(missing):
             logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
         missing = text_failed
 
-    return len(missing) < len(recipients)
+    return sent
+
+
+# Rewrites sent listing messages after the AI check (its lines, 🔥 for top scores).
+def update_listing_message(tg_config: dict, sent: list, listing: Listing, search_name: str) -> None:
+    body = format_listing_message(listing, search_name)
+    markup = {"inline_keyboard": [bewertung.buttons(listing.listing_id)]}
+    for chat_id, message_id, is_photo in sent:
+        method, text = ("editMessageCaption", {"caption": body[:1024]}) if is_photo else ("editMessageText", {"text": body})
+        _send_each(tg_config["bot_token"], method, [chat_id],
+                   {"message_id": message_id, "reply_markup": markup, **text}, logging.WARNING)
+    bewertung.remember_sent(listing, search_name)  # the 👍/👎 record gets the AI result too
+
+
+# Removes sent listing messages again (the AI check rejected the listing).
+def delete_listing_message(tg_config: dict, sent: list) -> None:
+    for chat_id, message_id, _ in sent:
+        _send_each(tg_config["bot_token"], "deleteMessage", [chat_id], {"message_id": message_id}, logging.WARNING)
 

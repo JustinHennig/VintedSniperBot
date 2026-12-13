@@ -73,7 +73,6 @@
     "max_hashtags": 3,
     "max_emojis": 5,
     "verkaeufer_name_woerter": ["vint", "retro", "thrift", "frip", "archive", "resell", "secondhand", "2ndhand"],
-    "white_background_share": 0.6,
     "min_gesamt": 7.5,
     "hot_min_likes": 2,
     "always_send_below_eur": 5,

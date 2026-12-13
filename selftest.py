@@ -127,4 +127,17 @@ assert reseller_name_word("Friperie_Lea", SELLER_NAME_WORDS) == "frip"
 assert reseller_name_word("marie_vinted", SELLER_NAME_WORDS) is None
 assert reseller_name_word("louis12087557", SELLER_NAME_WORDS) is None
 
+# Shared requests: same filters except brand/price group together; each search
+# gets only its brand and price range back
+from bot import main as _main
+_a = {"name": "A", "catalog_ids": [257], "size_ids": [2, 1], "brand_ids": [161], "max_price": 10}
+_b = {"name": "B", "catalog_ids": [257], "size_ids": [1, 2], "brand_ids": [10], "max_price": 20}
+assert _main._group_key(_a) == _main._group_key(_b) != _main._group_key({**_b, "color_ids": [9]})
+assert _main._shared_search([_a, _b])["brand_ids"] == [10, 161] and _main._shared_search([_a, _b])["max_price"] == 20
+_main._brand_names.update({"161": "diesel", "10": "levi's"})
+_page = [Listing("1", "x", 15.0, "", "", brand="Diesel"), Listing("2", "y", 9.0, "", "", brand="Diesel"),
+         Listing("3", "z", 15.0, "", "", brand="Levi's")]
+assert [l.listing_id for l in _main._own_listings(_a, _page)] == ["2"]
+assert [l.listing_id for l in _main._own_listings(_b, _page)] == ["3"]
+
 print("selftest OK")

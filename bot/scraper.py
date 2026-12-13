@@ -642,55 +642,6 @@ def _keyword_pattern(kw: str) -> str:
     return left + re.escape(kw) + right
 
 
-# ---------------------------------------------------------------------------
-# White background (reseller product shots)
-# ---------------------------------------------------------------------------
-
-# Resellers and shops often post cut-out product shots on a pure white
-# background. Private sellers photograph on the floor, bed or a hanger, where
-# the picture edge is never a flat, almost pure white. So the cover photo's
-# outer border is checked: if nearly all of it is bright, colourless and
-# even, the listing counts as a reseller. Needs Pillow; without it (or if the
-# photo can't be loaded) the check is skipped and never drops a listing.
-_WHITE_MIN = 236        # each RGB channel at least this bright
-_WHITE_MAX_CHROMA = 14  # max(R,G,B) - min(R,G,B): no tinted (beige/grey-blue) walls
-_BORDER = 0.06          # width of the checked border, share of the image size
-
-
-def white_background_share(image_url: str) -> Optional[float]:
-    """Share (0-1) of the cover photo's border that is flat white, None if unknown."""
-    if not image_url:
-        return None
-    try:
-        from io import BytesIO
-        from PIL import Image
-    except ImportError:
-        logger.warning("Pillow not installed — white background check skipped")
-        return None
-    try:
-        r = _get_session().get(image_url, timeout=15)
-        r.raise_for_status()
-        img = Image.open(BytesIO(r.content)).convert("RGB")
-    except Exception as e:
-        logger.debug(f"White background check: photo not loadable ({e})")
-        return None
-
-    img.thumbnail((160, 160))
-    w, h = img.size
-    bw, bh = max(1, round(w * _BORDER)), max(1, round(h * _BORDER))
-    px = img.load()
-    total = white = 0
-    for y in range(h):
-        for x in range(w):
-            if bw <= x < w - bw and bh <= y < h - bh:
-                continue
-            red, green, blue = px[x, y]
-            total += 1
-            if min(red, green, blue) >= _WHITE_MIN and max(red, green, blue) - min(red, green, blue) <= _WHITE_MAX_CHROMA:
-                white += 1
-    return white / total if total else None
-
-
 # Words in a seller name that mark a shop or reseller: "vintagestore",
 # "totorevint", "retro_finds", "friperie_lea" … "vinted" itself doesn't count,
 # many private sellers have it in their name.
