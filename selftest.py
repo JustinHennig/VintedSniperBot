@@ -114,4 +114,10 @@ assert _m["searches"] == [{"name": "A", "max_price": 12, "enabled": False}, {"na
 assert _m["settings"] == {"min_waschung": 5, "port": 1}
 assert _local_part(_m, _sh) == _lo
 
+# App: own listing's favourites/views, only from the item's own block (not recommendations)
+from zentrale.vintedstats import parse_counts
+_pl = '"id":12345678,"favourite_count":50,"id":7777777,"view_count":123,"favourite_count":7,"is_closed":false,"id":8888888,"favourite_count":40'
+assert parse_counts(_pl, "7777777") == {"views": 123, "favs": 7, "closed": False}, parse_counts(_pl, "7777777")
+assert parse_counts(_pl, "1") == {"views": None, "favs": None, "closed": None}
+
 print("selftest OK")
