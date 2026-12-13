@@ -11,8 +11,8 @@
    PICTURE: the stock table with item photos and platform badges
    COLOUR and TYPE: white or near black, ink, denim blue accent; Inter
    LAYOUT: stats, to-dos, table; item page with two platform cards */
-:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#121416);--card:light-dark(#fff,#1c1f22);--ink:light-dark(#1b1d1f,#eceae6);--mute:light-dark(#66696d,#9da1a6);--line:light-dark(#e1ded8,#2e3236);--soft:light-dark(#faf9f6,#181b1e);--acc:light-dark(#2d5b88,#79a8d8);--accInk:light-dark(#fff,#0d1a26);--ok:light-dark(#2e7d4f,#6fcf97);--okBg:light-dark(#e3f3e9,#173326);--warn:light-dark(#b8342a,#ff8a80);--warnBg:light-dark(#fdecea,#3a1d1b);--gold:light-dark(#946c00,#f2c94c);--goldBg:light-dark(#fbf1d6,#3a3016)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light;--bg:#f4f3f0;--card:#fff;--ink:#1b1d1f;--mute:#66696d;--line:#e1ded8;--soft:#faf9f6;--acc:#2d5b88;--accInk:#fff;--ok:#2e7d4f;--okBg:#e3f3e9;--warn:#b8342a;--warnBg:#fdecea;--gold:#946c00;--goldBg:#fbf1d6}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121416;--card:#1c1f22;--ink:#eceae6;--mute:#9da1a6;--line:#2e3236;--soft:#181b1e;--acc:#79a8d8;--accInk:#0d1a26;--ok:#6fcf97;--okBg:#173326;--warn:#ff8a80;--warnBg:#3a1d1b;--gold:#f2c94c;--goldBg:#3a3016}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;font:15px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);overflow-x:clip}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:12px max(3vw,14px);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -113,7 +113,7 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .pages{display:flex;gap:4px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px}
 .pages button{border:0;background:transparent;font-weight:600;padding:8px 16px}
 .pages button.on{background:var(--card);box-shadow:0 1px 3px #0002}
-.subbar{display:flex;gap:8px;max-width:1200px;margin:12px auto 0;padding:0 20px}
+.subbar{display:flex;gap:8px;max-width:1200px;margin:12px auto 0;padding:0 max(3vw,14px)}
 .tg{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
 .tg .day{align-self:center;font-size:12px;color:var(--mute);background:var(--soft);border-radius:10px;padding:2px 10px;margin:6px 0}
 .msg{max-width:min(520px,85%);background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;overflow:hidden;align-self:flex-start}
@@ -125,6 +125,13 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .msg .act{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:34px 16px;text-align:center;cursor:pointer;background:var(--soft);margin-bottom:10px}
 .drop.over{border-color:var(--acc);background:var(--card)}
+input[type=file]{padding:6px;min-height:0;font-size:14px;width:100%}
+input[type=file]::file-selector-button{font:inherit;padding:6px 12px;margin-right:10px;border-radius:7px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer}
+input::placeholder{color:var(--mute);opacity:.7}
+.botwin{position:fixed;inset:0;background:#0008;z-index:9;display:flex;padding:3vh 3vw}
+.botwin>div{flex:1;display:flex;flex-direction:column;background:var(--card);border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.botwin header{padding:8px 12px}
+.botwin iframe{flex:1;border:0;width:100%;background:#fff}
 </style>
 </head>
 <body>
@@ -135,12 +142,12 @@ h2.sec{font-size:17px;margin:0 0 4px}
     <button id="p-telegram" onclick="go('telegram')">Telegram <span id="fundBadge" class="badge b-on" style="display:none"></span></button>
     <button id="p-fotos" onclick="go('fotos')">Fotos</button>
   </nav>
-  <a class="right hint" href="/">Bot-Einstellungen ›</a>
+  <button class="right" onclick="openBot()">Bot-Einstellungen</button>
 </header>
 <div class="subbar" id="subbar">
   <button onclick="go('list')">Übersicht</button>
   <button onclick="go('stats')">Statistik</button>
-  <button class="pri" onclick="go('edit')">+ Neuer Artikel</button>
+  <button class="pri" onclick="go('fotos')">+ Neuer Artikel</button>
 </div>
 <main id="app"><p class="center">Lädt …</p></main>
 <div class="toast" id="toast"></div>
@@ -382,19 +389,15 @@ async function change(id, fn){ const old = byId(id), it = structuredClone(old); 
 // ---- Fotos: upload -> concrete floor + AI texts -> Zentrale item (runs on this PC)
 let fotoJob = null, fotoState = null, fotoFiles = [];
 function fotosView(){
-  const open = items.filter(i => !i.sold && !(i.pics && i.pics.length));
-  let h = `<h2 class="sec">Fotos bearbeiten</h2>
-  <p class="hint">Fotos in der Reihenfolge wählen, wie sie ins Inserat sollen (oder eine ZIP). Den Zettel mit den Maßen einfach mit reinlegen: die KI liest ihn und lässt ihn aus den Bildern weg.</p>
+  let h = `<h2 class="sec">Neuer Artikel</h2>
+  <p class="hint">Einfach alle Fotos reinziehen, inklusive Zettel mit den Maßen und Etikett-Fotos. Die KI liest Marke, Modell, Größe und Maße, schreibt Titel und Beschreibung im Listing-Format und legt die Fotos auf den Beton-Hintergrund. Der Zettel kommt nicht in die Bilder. Danach kannst du alles in der Zentrale kopieren oder bei Bedarf korrigieren.</p>
   <div class="panel" style="max-width:640px">
     <div class="drop" id="fotoDrop" onclick="document.getElementById('fotoIn').click()"
       ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="fotoDrop(event)">
       <b>Fotos oder ZIP hierher ziehen</b><br><span class="hint">oder klicken zum Auswählen</span>
       <div class="hint" id="fotoCount">${fotoCountText()}</div></div>
     <input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)" style="display:none">
-    <label>Name (z. B. Diesel Zavor)<br><input id="fotoName" placeholder="Marke Modell"></label>
-    <label>Oder zu vorhandenem Artikel ohne Fotos<br><select id="fotoItem"><option value="">– neuer Artikel –</option>
-      ${open.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select></label>
-    <div style="margin-top:10px"><button class="pri" onclick="fotoStart(this)" ${fotoState && fotoState.state !== 'fertig' && fotoState.state !== 'fehler' ? 'disabled' : ''}>Bearbeiten starten</button></div>
+    <div style="margin-top:10px"><button class="pri" onclick="fotoStart(this)" ${fotoState && fotoState.state !== 'fertig' && fotoState.state !== 'fehler' ? 'disabled' : ''}>Artikel erstellen</button></div>
   </div>`;
   if (fotoState) {
     const st = fotoState;
@@ -421,11 +424,9 @@ window.fotoStart = async btn => {
   if (!fotoFiles.length) { toast('Erst Fotos wählen'); return; }
   const fd = new FormData();
   fotoFiles.forEach(f => fd.append('fotos', f));
-  fd.append('name', document.getElementById('fotoName').value);
-  fd.append('item_id', document.getElementById('fotoItem').value);
   btn.disabled = true; btn.textContent = 'Lade hoch …';
   const r = await fetch('/api/fotos', {method:'POST', body: fd}); const j = await r.json();
-  if (!r.ok) { toast(j.error || 'Fehler', 5000); btn.disabled = false; btn.textContent = 'Bearbeiten starten'; return; }
+  if (!r.ok) { toast(j.error || 'Fehler', 5000); btn.disabled = false; btn.textContent = 'Artikel erstellen'; return; }
   fotoJob = j.job; fotoFiles = []; fotoState = {state:'wartet', text:'Startet …'}; render(); fotoPoll();
 };
 async function fotoPoll(){
@@ -435,21 +436,70 @@ async function fotoPoll(){
   if (fotoState.state === 'fertig' || fotoState.state === 'fehler') fotoJob = null; else setTimeout(fotoPoll, 3000);
   if (view === 'fotos') render();
 }
-let tgMsgs = [], tgOn = true, tgLastN = 0, tgSeenN = +(localStorage.getItem('tgSeen') || 0);
-async function loadTelegram(){
-  try { const r = await fetch('/api/telegram', {cache:'no-store'}); const j = await r.json(); tgMsgs = j.messages || []; tgOn = j.enabled; } catch(e){ return; }
+let tgMsgs = [], tgOn = true, tgLastN = 0, tgForce = true, tgFetchedN = -1, tgSeenN = +(localStorage.getItem('tgSeen') || 0);
+let tgNotify = localStorage.getItem('tgNotify') !== 'aus', tgSound = localStorage.getItem('tgSound') !== 'aus';
+function tgBadge(){
   const last = tgMsgs.length ? tgMsgs[tgMsgs.length-1].n : 0;
-  if (view === 'telegram') { tgSeenN = last; localStorage.setItem('tgSeen', last); }
+  if (view === 'telegram' && document.visibilityState === 'visible' && last > tgSeenN) { tgSeenN = last; localStorage.setItem('tgSeen', last); }
   const unseen = tgMsgs.filter(m => m.n > tgSeenN && m.von === 'bot').length, b = document.getElementById('fundBadge');
   if (b) { b.textContent = unseen; b.style.display = unseen ? '' : 'none'; }
+  document.title = (unseen ? `(${unseen}) ` : '') + 'Vinted App';
+}
+// Windows notification + sound for new bot messages (app window may be minimized or in the background)
+function tgPing(){
+  if (!tgSound) return;
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.setValueAtTime(.15, a.currentTime);
+    o.frequency.setValueAtTime(1320, a.currentTime + .12); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + .35);
+    o.start(); o.stop(a.currentTime + .36); } catch(e){}
+}
+function tgAnnounce(fresh){
+  const msgs = fresh.filter(m => m.von === 'bot');
+  if (!msgs.length) return;
+  const watching = view === 'telegram' && document.visibilityState === 'visible' && document.hasFocus();
+  if (watching) return;
+  tgPing();
+  if (!tgNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  for (const m of msgs.slice(-3)) {
+    const lines = String(m.text || '').split('\n').filter(Boolean);
+    const n = new Notification(lines[0] || 'Neue Nachricht vom Bot', {body: lines.slice(1, 4).join('\n'), icon: safeUrl(m.photo) || '/static/app.ico', tag: 'tg' + m.n, silent: true});
+    n.onclick = () => { window.focus(); go('telegram'); n.close(); };
+  }
+}
+window.tgToggle = async what => {
+  if (what === 'notify') {
+    if (!tgNotify || Notification.permission === 'granted') tgNotify = !tgNotify;
+    else { const p = await Notification.requestPermission(); tgNotify = p === 'granted'; if (!tgNotify) toast('Windows hat Benachrichtigungen blockiert. In den Edge-Einstellungen für diese Seite erlauben.', 6000); }
+    localStorage.setItem('tgNotify', tgNotify ? 'an' : 'aus');
+  } else { tgSound = !tgSound; localStorage.setItem('tgSound', tgSound ? 'an' : 'aus'); if (tgSound) tgPing(); }
+  render();
+};
+async function loadTelegram(){
+  let fresh = [];
+  try {
+    const r = await fetch('/api/telegram?since=' + (tgForce ? '' : tgFetchedN), {cache:'no-store'}); const j = await r.json(); tgOn = j.enabled;
+    if (!j.unchanged) {
+      const prev = tgFetchedN; tgMsgs = j.messages || []; tgFetchedN = j.last; tgForce = false;
+      if (prev >= 0) fresh = tgMsgs.filter(m => m.n > prev);
+    }
+  } catch(e){ return; }
+  tgAnnounce(fresh);
+  tgBadge();
+  const last = tgMsgs.length ? tgMsgs[tgMsgs.length-1].n : 0;
   if (view === 'telegram' && last !== tgLastN) { const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80; tgLastN = last; render(); if (atBottom) window.scrollTo(0, document.body.scrollHeight); }
 }
-setInterval(loadTelegram, 5000); setTimeout(loadTelegram, 300);
+// live push from the server (instant, also when the window is minimized); the 1 s polling is only a fallback
+try { const es = new EventSource('/api/telegram/stream'); es.onmessage = e => { if (+e.data !== tgFetchedN) loadTelegram(); }; } catch(e){}
+document.addEventListener('visibilitychange', tgBadge); window.addEventListener('focus', tgBadge);
+setInterval(loadTelegram, 1000); setTimeout(loadTelegram, 300);
 function linkify(t){ return esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
 function telegramView(){
   if (!tgOn) return '<p class="center">Die Telegram-Seite ist aus. In config.json unter settings "funde_in_app": true setzen und den Bot neu starten.</p>';
   if (!tgMsgs.length) return '<p class="center">Noch keine Nachrichten. Alles, was der Bot ab jetzt in Telegram schreibt, erscheint auch hier.</p>';
-  let h = '<div class="tg">', lastDay = '';
+  const perm = 'Notification' in window ? Notification.permission : 'denied';
+  let h = `<div class="tg"><div class="flex" style="justify-content:flex-end;margin-bottom:4px">
+    <button class="small" onclick="tgToggle('notify')">${tgNotify && perm === 'granted' ? '🔔 Benachrichtigungen an' : '🔕 Benachrichtigungen aus'}</button>
+    <button class="small" onclick="tgToggle('sound')">${tgSound ? '🔊 Ton an' : '🔇 Ton aus'}</button></div>`, lastDay = '';
   for (const m of tgMsgs) {
     const d = new Date(m.t*1000), day = d.toLocaleDateString('de-DE', {weekday:'short', day:'2-digit', month:'2-digit'});
     if (day !== lastDay) { h += `<div class="day">${esc(day)}</div>`; lastDay = day; }
@@ -462,8 +512,18 @@ function telegramView(){
   }
   return h + '</div>';
 }
-window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); tgLastN = -1; loadTelegram(); };
-window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0,0); };
+window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); tgForce = true; tgLastN = -1; loadTelegram(); };
+// Bot dashboard opens inside the app (closing it never closes the app window)
+window.openBot = () => {
+  if (document.getElementById('botwin')) return;
+  const w = document.createElement('div'); w.className = 'botwin'; w.id = 'botwin';
+  w.innerHTML = '<div><header class="flex"><b>Bot-Einstellungen</b><button class="right" onclick="closeBot()">✕ Schließen</button></header><iframe src="/" title="Bot-Einstellungen"></iframe></div>';
+  w.addEventListener('click', e => { if (e.target === w) closeBot(); });
+  document.body.appendChild(w);
+};
+window.closeBot = () => document.getElementById('botwin')?.remove();
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBot(); });
+window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, v === 'telegram' ? document.body.scrollHeight : 0); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
 function render(){
   const app = document.getElementById('app');
   const page = view === 'telegram' ? 'telegram' : view === 'fotos' ? 'fotos' : 'zentrale';

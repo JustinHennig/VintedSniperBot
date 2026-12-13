@@ -69,7 +69,7 @@
             <a href="/feedback" class="btn-set" style="text-decoration: none"
               >Feedback</a
             >
-            <a href="/zentrale/" class="btn-set" style="text-decoration: none"
+            <a href="/zentrale/" class="btn-set" style="text-decoration: none" onclick="if (window.top !== window &amp;&amp; window.top.closeBot) { window.top.closeBot(); return false; }"
               >Listing-Zentrale</a
             >
             <button id="clearSeenBtn" class="btn-danger">

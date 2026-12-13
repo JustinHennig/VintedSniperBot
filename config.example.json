@@ -91,6 +91,7 @@
     "haeufige_uploads_filtern": false,
     "schnell_verkauft_minuten": 0,
     "min_waschung": 0,
+    "min_waschung_gute_form": 0,
     "hot_stufen": []
   },
   "telegram": {}

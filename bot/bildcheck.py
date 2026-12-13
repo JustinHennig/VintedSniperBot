@@ -415,6 +415,9 @@ def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | N
     # Dark rinse and raw denim in a straight/bootcut fit are wanted despite their
     # low wash score (they sell fast); plain light/grey jeans still are not.
     dark_straight = verdict.get("waschung") in ("dunkel", "raw") and verdict.get("fit") in ("straight", "bootcut")
+    # Wanted cuts sell fast even with a slightly weaker wash
+    if verdict.get("fit") in ("flared", "bootcut", "baggy", "straight"):
+        min_wash = (settings or {}).get("min_waschung_gute_form") or min_wash
     if verdict["typ"] == "jeans" and min_wash and not dark_straight and verdict.get("y2k_score") is not None \
             and verdict["y2k_score"] < min_wash:
         return f"KI: keine/zu schlichte Waschung ({verdict['y2k_score']}/10, Minimum {min_wash})"

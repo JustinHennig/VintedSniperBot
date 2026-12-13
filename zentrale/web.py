@@ -160,6 +160,44 @@ def api_fotos_status(job_id):
 @bp.route("/api/telegram")
 def api_telegram():
     from bot import chatlog, funde
+    msgs_all = chatlog.messages()
+    last = msgs_all[-1]["n"] if msgs_all else 0
+    if request.args.get("since") == str(last):  # nothing new: answer cheaply (polled every second)
+        return jsonify({"enabled": funde.is_enabled(), "last": last, "unchanged": True})
     status = {f["id"]: f.get("status") for f in funde.finds()}
-    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in chatlog.messages()[-300:]]
-    return jsonify({"enabled": funde.is_enabled(), "messages": msgs})
+    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in msgs_all[-300:]]
+    return jsonify({"enabled": funde.is_enabled(), "last": last, "messages": msgs})
+
+
+# Used by app_start.pyw to restart the server after an update (only from this PC)
+@bp.route("/api/app/beenden", methods=["POST"])
+def api_app_beenden():
+    import os
+    import threading
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        abort(403)
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return jsonify({"ok": True})
+
+
+# Live push for the "Telegram" page (Server-Sent Events): unlike timers, an open
+# stream is not slowed down by the browser when the app window is minimized.
+@bp.route("/api/telegram/stream")
+def api_telegram_stream():
+    from flask import Response, stream_with_context
+    from bot import chatlog
+
+    def events():
+        msgs = chatlog.messages()
+        last = msgs[-1]["n"] if msgs else 0
+        yield f"retry: 2000\ndata: {last}\n\n"
+        while True:
+            newest = chatlog.wait_for_change(last, timeout=20)
+            if newest == last:
+                yield ": ping\n\n"  # keeps the connection open
+            else:
+                last = newest
+                yield f"data: {last}\n\n"
+
+    return Response(stream_with_context(events()), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

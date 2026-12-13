@@ -2,6 +2,12 @@
 # if it isn't running yet, then opens the Listing-Zentrale as its own app window
 # (Edge or Chrome in app mode, no browser bar). Used by the taskbar shortcut
 # created with deploy/windows/verknuepfung_erstellen.ps1.
+#
+# Auto-update: on every start it merges the newest app code from
+# origin/<UPDATE_BRANCH> into the current branch (own local changes stay; if
+# git refuses or the merge conflicts, it is undone and the old code runs).
+# If something new came in, packages are updated when requirements changed and
+# a running bot server is restarted. Log: logs/app_update.log.
 
 import json
 import os
@@ -14,6 +20,8 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+UPDATE_BRANCH = "claude/project-thread-98uep6"
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
 def _port() -> int:
@@ -46,6 +54,58 @@ def _start_server() -> None:
                      stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
 
 
+def _log(text: str) -> None:
+    (ROOT / "logs").mkdir(exist_ok=True)
+    with open(ROOT / "logs" / "app_update.log", "a", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+
+
+def _git(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True,
+                          timeout=timeout, creationflags=NO_WINDOW)
+
+
+def _update() -> bool:
+    """Merges new app code. True if the code changed."""
+    if not shutil.which("git") or not (ROOT / ".git").exists():
+        return False
+    try:
+        if _git("fetch", "origin", UPDATE_BRANCH).returncode != 0:
+            _log("fetch failed (offline?), starting with the current code")
+            return False
+        if _git("merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD").returncode == 0:
+            return False  # nothing new
+        before = _git("rev-parse", "HEAD").stdout.strip()
+        merge = _git("merge", "--no-edit", "FETCH_HEAD")
+        if merge.returncode != 0:
+            _git("merge", "--abort")
+            _log("merge not possible, starting with the current code:\n" + (merge.stdout + merge.stderr)[-1500:])
+            return False
+        changed = _git("diff", "--name-only", before, "HEAD").stdout.split()
+        _log(f"updated {before[:7]} -> {_git('rev-parse', '--short', 'HEAD').stdout.strip()}: {len(changed)} files")
+        if any(n in changed for n in ("requirements.txt", "requirements-app.txt")):
+            python = Path(sys.executable).with_name("python.exe")
+            pip = subprocess.run([str(python if python.exists() else sys.executable), "-m", "pip", "install", "-q",
+                                  "-r", "requirements-app.txt"], cwd=ROOT, capture_output=True, text=True,
+                                 timeout=1800, creationflags=NO_WINDOW)
+            _log("pip install " + ("ok" if pip.returncode == 0 else "failed:\n" + pip.stderr[-1500:]))
+        return True
+    except (OSError, subprocess.SubprocessError) as e:
+        _log(f"update skipped: {e}")
+        return False
+
+
+def _stop_server(port: int) -> None:
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/app/beenden", method="POST"), timeout=5)
+    except OSError:
+        pass
+    for _ in range(20):
+        if not _running(port):
+            return
+        time.sleep(0.5)
+
+
 def _browser() -> str | None:
     candidates = [
         shutil.which("msedge"), shutil.which("chrome"),
@@ -59,6 +119,8 @@ def _browser() -> str | None:
 
 def main() -> None:
     port = _port()
+    if _update() and _running(port):
+        _stop_server(port)  # restart with the new code
     if not _running(port):
         _start_server()
         for _ in range(60):
