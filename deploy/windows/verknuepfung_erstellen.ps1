@@ -14,7 +14,15 @@ $hash = (Get-FileHash (Join-Path $root "frontend\app.ico") -Algorithm MD5).Hash.
 $icon = Join-Path $iconDir ("vinted_zentrale_" + $hash + ".ico")
 Copy-Item (Join-Path $root "frontend\app.ico") $icon -Force
 
+# A shortcut already pinned to the taskbar keeps its own copy: point it to the new icon too
 $shell = New-Object -ComObject WScript.Shell
+$pinned = Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+Get-ChildItem $pinned -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
+    $p = $shell.CreateShortcut($_.FullName)
+    if ($p.Arguments -like "*app_start.pyw*" -or $_.BaseName -like "Vinted*") {
+        $p.IconLocation = "$icon,0"; $p.Save(); Write-Host "Angeheftet aktualisiert: $($_.FullName)"
+    }
+}
 foreach ($dir in @([Environment]::GetFolderPath("Desktop"), (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"))) {
     $path = Join-Path $dir "Vinted Zentrale.lnk"
     Remove-Item $path -ErrorAction SilentlyContinue
