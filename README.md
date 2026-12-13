@@ -159,7 +159,7 @@ pip install -r requirements-app.txt
 powershell -ExecutionPolicy Bypass -File deploy\windows\verknuepfung_erstellen.ps1
 ```
 
-Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskleiste anheften*. Ein Klick startet den Bot unsichtbar im Hintergrund (falls er nicht schon läuft) und öffnet die Zentrale als eigenes Fenster. Log des Hintergrundprozesses: `logs/server_konsole.log`.
+Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskleiste anheften*. Ein Klick startet den Bot unsichtbar im Hintergrund (falls er nicht schon läuft) und öffnet die Zentrale als eigenes Fenster. Log des Hintergrundprozesses: `logs/server_konsole.log`. Beim Start holt sich die App automatisch den neuesten App-Code (Branch `claude/project-thread-98uep6`, eigene lokale Änderungen bleiben, bei Konflikten startet der alte Stand), installiert bei Bedarf Pakete nach und startet den Bot neu. Log: `logs/app_update.log`.
 
 **config.json → `settings`:**
 
