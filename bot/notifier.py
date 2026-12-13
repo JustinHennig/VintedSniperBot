@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -67,24 +68,25 @@ def active_chat_ids(tg_config: dict) -> list[str]:
     return [c for c in configured_chat_ids(tg_config) if c not in paused]
 
 
-# Calls a Bot API method (sendMessage, sendPhoto) once per chat id.
-# Returns the chat ids it failed for.
+# Calls a Bot API method (sendMessage, sendPhoto) for every chat id at the
+# same time, so nobody waits for the others' requests (a slow photo can take
+# 10 s). Returns the chat ids it failed for.
 def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, level: int = logging.ERROR) -> list[str]:
-    failed = []
-    for chat_id in chat_ids:
+    def send(chat_id: str) -> bool:
         try:
-            response = requests.post(
-                f"{TG_API_URL}{token}/{method}",
-                json={"chat_id": chat_id, **payload},
-                timeout=10,
-            )
-            if response.status_code != 200:
-                logger.log(level, f"Telegram {method} failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
-                failed.append(chat_id)
+            response = requests.post(f"{TG_API_URL}{token}/{method}",
+                                     json={"chat_id": chat_id, **payload}, timeout=10)
         except requests.RequestException as e:
             logger.log(level, f"Telegram {method} request failed for {chat_id}: {e}")
-            failed.append(chat_id)
-    return failed
+            return False
+        if response.status_code != 200:
+            logger.log(level, f"Telegram {method} failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
+        return response.status_code == 200
+
+    if not chat_ids:
+        return []
+    with ThreadPoolExecutor(max_workers=len(chat_ids)) as pool:
+        return [c for c, ok in zip(chat_ids, pool.map(send, chat_ids)) if not ok]
 
 
 # Sends a Telegram text message via the Bot API.

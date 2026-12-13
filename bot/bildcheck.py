@@ -46,8 +46,9 @@ REFERENCE_MAX_SIDE = 768
 # Free tier allows only a few requests per minute: keep calls spaced out.
 # 4.5 s = 13 calls a minute, just under the free tier's 15.
 MIN_SECONDS_BETWEEN_CALLS = 4.5
-# A search thread waits at most this long for its turn, then sends without check
-MAX_WAIT_SECONDS = 60
+# A listing waits at most this long for its turn, then is sent without check:
+# the AI comes before the notification, so a long queue would delay it.
+MAX_WAIT_SECONDS = 10
 # After a quota error (HTTP 429) no calls for this long: short for the
 # per-minute limits, long once the daily quota is used up.
 QUOTA_PAUSE_MINUTES = 2

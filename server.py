@@ -18,6 +18,7 @@ from flask import Flask, jsonify, render_template, request
 
 from bot.main import (
     CONFIG_FILE,
+    SEEN_FILE,
     config_without_credentials,
     in_quiet_hours,
     load_config,
@@ -389,7 +390,7 @@ def api_seen_clear():
         return jsonify({"ok": False, "error": "Search cycle is taking unusually long — please try again"}), 409
     try:
         with _lock:
-            seen_file = _config.get("settings", {}).get("seen_listings_file", "seen_listings.json")
+            seen_file = _config.get("settings", {}).get("seen_listings_file", SEEN_FILE)
         _seen.clear()
         save_seen_listings(seen_file, _seen)
     except Exception as exc:
@@ -861,7 +862,7 @@ if __name__ == "__main__":
     settings = _config.get("settings", {})
     setup_logging(settings.get("log_file", "logs/bot.log"))
 
-    _seen = load_seen_listings(settings.get("seen_listings_file", "seen_listings.json"))
+    _seen = load_seen_listings(settings.get("seen_listings_file", SEEN_FILE))
     _state["interval"] = parse_interval(settings.get("check_interval_minutes", 5))
 
     # Default 5001 so it can run next to the Kleinanzeigen bot (port 5000) on the same machine

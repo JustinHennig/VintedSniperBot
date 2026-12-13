@@ -416,6 +416,7 @@ def config_without_credentials(config: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 SEEN_MAX_AGE_DAYS = 7  # IDs older than this are removed from seen_listings.json
+SEEN_FILE = "data/seen_listings.json"  # default of settings.seen_listings_file
 
 
 # Seen-set key for a listing checked by one search ("Nike Tech Fleece|10708418758").
@@ -438,9 +439,10 @@ def _init_key(search_name: str) -> str:
 # settings.ruhezeit = [from, to] in full local hours, e.g. [2, 7]: no searches
 # from 2:00 to 6:59 (saves AI quota). Also works across midnight ([23, 6]).
 def in_quiet_hours(ruhezeit, hour: int) -> bool:
-    if not ruhezeit or len(ruhezeit) != 2:
-        return False
-    start, end = int(ruhezeit[0]), int(ruhezeit[1])
+    try:
+        start, end = int(ruhezeit[0]), int(ruhezeit[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return False  # unset or malformed: no quiet hours
     return start <= hour < end if start <= end else (hour >= start or hour < end)
 
 
@@ -541,12 +543,10 @@ def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> N
         logger.info(f"Skipped listing {listing_id}: {what} after {MAX_ATTEMPTS} attempts")
 
 
-# Reason to drop a listing once its item page is loaded — blocked seller, age,
+# Reason to drop a listing once its item page is loaded — age,
 # total price, reseller signs — or None. Cheap listings skip the reseller rules.
 # The AI check comes separately (_ai_reject_reason).
 def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_hours) -> str | None:
-    if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
-        return f"Gesperrter Verkäufer '{listing.seller_name}'"
     good, reason = check_item_details(listing, search_config, max_age_hours,
                                       settings.get("price_tolerance_eur", 0),
                                       settings.get("nur_artikelpreis", False))
@@ -975,7 +975,7 @@ def _newest_listing_id() -> int | None:
 def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
     tg_config = config.get("telegram", {})
     settings = config.get("settings", {})
-    seen_file = settings.get("seen_listings_file", "seen_listings.json")
+    seen_file = settings.get("seen_listings_file", SEEN_FILE)
     max_workers = settings.get("max_workers", 3)
     max_age_hours = settings.get("max_listing_age_hours", 5)
 

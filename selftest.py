@@ -161,4 +161,18 @@ _bc.requests.post = _real_post
 _bc._day_used_up.clear()
 _bc._paused_until = None
 
+# Malformed quiet hours must not raise (that would stop the bot loop)
+assert not _main.in_quiet_hours(["2:00", "7:00"], 3) and not _main.in_quiet_hours(None, 3) and not _main.in_quiet_hours([2], 3)
+
+# Telegram: all recipients at once, failed ones returned
+import time as _time
+from bot import notifier as _nt
+def _slow_post(url, json=None, **kw):
+    _time.sleep(0.3)
+    return SimpleNamespace(status_code=400 if json["chat_id"] == "b" else 200, text="")
+_real_post, _nt.requests.post = _nt.requests.post, _slow_post
+_t0 = _time.time()
+assert _nt._send_each("t", "sendMessage", ["a", "b", "c"], {}, 0) == ["b"] and _time.time() - _t0 < 0.8
+_nt.requests.post = _real_post
+
 print("selftest OK")
