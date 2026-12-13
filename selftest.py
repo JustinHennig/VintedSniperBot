@@ -66,4 +66,19 @@ assert reject_reason({**_v, "waschung": "hell"}, {"min_waschung": 5, "min_gesamt
 assert reject_reason({**_v, "waschung": "raw"}, {"min_waschung": 5, "min_gesamt": 0}) is None
 assert reject_reason({**_v, "waschung": "dunkel", "fit": "slim"}, {"min_waschung": 5, "min_gesamt": 0})
 
+# Reseller signs: follower discounts in any language, but not "100% Baumwolle"
+from bot.scraper import _parse_description, count_hashtags, has_follower_discount
+_d = lambda text: Listing("9", "Jeans", 10.0, "", "", description=text)
+assert has_follower_discount(_d("-10 % für alle Follower"))
+assert has_follower_discount(_d("5% de réduction pour les abonnés"))
+assert has_follower_discount(_d("sconto 15% per chi mi segue"))
+assert not has_follower_discount(_d("100% Baumwolle, folgt mir gerne"))
+assert count_hashtags(_d("#y2k #vintage #levis")) == 3
+
+# Long descriptions come as a "$ref" to a separate chunk (T = byte length, hex)
+_text = "Schöne Jeans #y2k"
+_payload = f'"description":"$1a",x 1a:T{len(_text.encode()):x},{_text}"rest'
+assert _parse_description(_payload) == _text, _parse_description(_payload)
+assert _parse_description('"description":"kurz"') == "kurz"
+
 print("selftest OK")
