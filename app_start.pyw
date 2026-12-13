@@ -26,7 +26,7 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
 def _port() -> int:
-    for name in ("config.json", "config.example.json"):
+    for name in ("config.json", "einstellungen.json"):
         try:
             return int(json.loads((ROOT / name).read_text(encoding="utf-8"))["settings"].get("port", 5001))
         except (OSError, ValueError, KeyError):

@@ -48,7 +48,6 @@ CONFIG_FILE = PROJECT_ROOT / "config.json"
 # Template tracked in git. config.json itself is gitignored because the bot
 # edits it at runtime (dashboard, Telegram) — tracking it would make every
 # deployment's git pull conflict with those edits.
-CONFIG_EXAMPLE_FILE = PROJECT_ROOT / "config.example.json"
 CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 # Searches and rules shared by every bot (PC and Pi), tracked in git so a push
 # to main reaches all of them. config.json only holds what differs locally.
@@ -336,15 +335,8 @@ def _hide_token(record: logging.LogRecord) -> bool:
 # credentials.json is gitignored and holds API keys / tokens.
 def load_config() -> dict:
     shared = _load_shared()
-    if not CONFIG_FILE.exists() and shared:
-        CONFIG_FILE.write_text('{"settings": {}}\n', encoding="utf-8")  # all from the shared file
     if not CONFIG_FILE.exists():
-        if not CONFIG_EXAMPLE_FILE.exists():
-            print(f"[ERROR] Konfigurationsdatei nicht gefunden: {CONFIG_FILE}")
-            sys.exit(1)
-        # First start of a fresh checkout: begin with the template
-        shutil.copyfile(CONFIG_EXAMPLE_FILE, CONFIG_FILE)
-        print(f"[INFO] {CONFIG_FILE.name} aus {CONFIG_EXAMPLE_FILE.name} erstellt.")
+        CONFIG_FILE.write_text('{"settings": {}}\n', encoding="utf-8")  # all from the shared file
     with CONFIG_FILE.open(encoding="utf-8") as f:
         config = _with_shared(shared, json.load(f))
 

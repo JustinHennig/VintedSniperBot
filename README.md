@@ -45,11 +45,11 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 ### 3. config.json anpassen
 
-Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist gitignored, weil der Bot sie selbst ändert).
+Beim ersten Start wird eine leere `config.json` (`{"settings": {}}`) angelegt (sie ist gitignored, weil der Bot sie selbst ändert).
 
-**Gemeinsame Einstellungen:** `einstellungen.json` (im Repo) enthält die Suchen und Regeln, die für alle Bots gelten (PC und Pi). Eine Änderung daran erreicht nach dem Push auf `main` jeden Bot. `config.json` enthält nur, was auf diesem Gerät anders ist (z. B. `port`, `funde_in_app`, eine lokal abgeschaltete Suche) und hat bei jedem Wert Vorrang. Änderungen über Dashboard oder Telegram landen in `config.json`, nur die Abweichung wird gespeichert. Ohne `einstellungen.json` gilt allein `config.json`.
+**Gemeinsame Einstellungen:** `einstellungen.json` (im Repo) enthält die Suchen und Regeln, die für alle Bots gelten (PC und Pi). Eine Änderung daran erreicht nach dem Push auf `main` jeden Bot. `config.json` enthält nur, was auf diesem Gerät anders ist (z. B. `port`, `funde_in_app`, eine lokal abgeschaltete Suche) und hat bei jedem Wert Vorrang. Änderungen über Dashboard oder Telegram landen in `config.json`, nur die Abweichung wird gespeichert.
 
-`config.json` enthält alle Suchen und allgemeinen Einstellungen. Enthalten ist nur eine deaktivierte Beispielsuche — Suchen lassen sich auch direkt im Dashboard anlegen.
+Aufbau beider Dateien (Suchen lassen sich auch direkt im Dashboard oder per Vinted-Link in Telegram anlegen):
 
 ```json
 {
@@ -183,7 +183,7 @@ Daten liegen in `data/zentrale/` (`zentrale.json`, `fotos/`, `thumbs/`, nicht in
 Der Bot läuft auf dem Pi in `~/VintedSniperBot` als systemd-Dienst `vintedbot` (Port 5001). Die Dateien in `deploy/` sind die Vorlagen dafür.
 
 - **Automatische Updates:** `vintedbot-update.timer` startet alle 5 Minuten `deploy/update.sh`. Gibt es neue Commits auf `main`, holt das Skript sie (`git reset --hard origin/main`), installiert bei geänderter `requirements.txt` die Pakete neu und startet den Bot neu. Der zuletzt vollständig ausgerollte Commit steht in `data/deployed_commit` — schlägt die Paketinstallation oder der Neustart fehl, wird das Update beim nächsten Lauf wiederholt. Also einfach pushen — spätestens 5 Minuten später läuft der neue Stand auf dem Pi.
-- **Nicht im Repo, bleiben lokal:** `config.json` (wird beim ersten Start aus `config.example.json` erstellt und danach vom Bot selbst geändert), `credentials.json`, `data/`, `logs/`. Direkte Änderungen an anderen Dateien auf dem Pi werden beim nächsten Update überschrieben.
+- **Nicht im Repo, bleiben lokal:** `config.json` (wird beim ersten Start leer angelegt und danach vom Bot selbst geändert), `credentials.json`, `data/`, `logs/`. Direkte Änderungen an anderen Dateien auf dem Pi werden beim nächsten Update überschrieben.
 - Zugriff auf das private Repo über einen Deploy-Key (nur Lesen) in `~/.ssh/vintedbot_deploy`.
 
 ```bash
@@ -212,8 +212,8 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 ```
 VintedResellingBot/
 ├── server.py               — Flask-Webserver & Bot-Steuerung (Einstiegspunkt)
-├── config.example.json     — Vorlage für config.json (Suchen, Einstellungen)
-├── config.json             — Eigene Suchen & Einstellungen (gitignored, vom Bot geändert)
+├── einstellungen.json      — Gemeinsame Suchen & Regeln aller Bots
+├── config.json             — Lokale Abweichungen (gitignored, vom Bot geändert)
 ├── deploy/                 — systemd-Units & Auto-Updater für den Raspberry Pi
 ├── credentials.json        — Sensitive Zugangsdaten (gitignored)
 ├── requirements.txt        — Python-Abhängigkeiten
