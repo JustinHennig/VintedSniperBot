@@ -12,6 +12,8 @@ from zentrale import store
 
 bp = Blueprint("zentrale", __name__)
 _FILE_RE = re.compile(r"^[a-z0-9_-]+\.jpg$")
+_BELEG_RE = re.compile(r"^[a-z0-9_-]+\.(jpg|jpeg|png|pdf|webp)$")
+_numbered = False
 
 
 @bp.route("/zentrale")
@@ -57,12 +59,57 @@ def zentrale_zip(item_id: str):
 
 @bp.route("/api/zentrale/data")
 def api_data():
+    global _numbered
+    if not _numbered:
+        store.ensure_numbers()
+        _numbered = True
     data = store.snapshot()
     return jsonify({
         "version": store.version(),
         "items": [{"id": k, "data": v} for k, v in data["items"].items()],
         "meta": data["meta"],
     })
+
+
+# Receipts (Belege) for expenses and purchases: data/zentrale/belege/<id>.<ext>
+@bp.route("/api/zentrale/beleg", methods=["POST"])
+def api_beleg():
+    import time as _t
+    f = request.files.get("datei")
+    if not f or not f.filename:
+        return jsonify({"ok": False, "error": "Keine Datei"}), 400
+    ext = f.filename.rsplit(".", 1)[-1].lower()
+    if ext not in ("jpg", "jpeg", "png", "pdf", "webp"):
+        return jsonify({"ok": False, "error": "Nur Foto oder PDF"}), 400
+    name = f"beleg_{int(_t.time() * 1000)}.{ext}"
+    (store.BASE_DIR / "belege").mkdir(parents=True, exist_ok=True)
+    f.save(store.BASE_DIR / "belege" / name)
+    return jsonify({"ok": True, "datei": name})
+
+
+@bp.route("/zentrale/belege/<name>")
+def zentrale_beleg(name: str):
+    if not _BELEG_RE.match(name):
+        abort(404)
+    return send_from_directory(store.BASE_DIR / "belege", name)
+
+
+@bp.route("/api/zentrale/backup", methods=["GET", "POST"])
+def api_backup():
+    from zentrale import backup
+    if request.method == "POST":
+        if (request.get_json(silent=True) or {}).get("jetzt"):
+            return jsonify(backup.run(force=True))
+        import threading
+        threading.Thread(target=backup.run, daemon=True, name="backup").start()  # daily run from the app page
+        return jsonify({"ok": True, "gestartet": True})
+    return jsonify(backup.last())
+
+
+@bp.route("/api/zentrale/suchtipps", methods=["POST"])
+def api_suchtipps():
+    from zentrale import suchtipps
+    return jsonify(suchtipps.suggest())
 
 
 @bp.route("/api/zentrale/version")

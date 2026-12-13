@@ -61,12 +61,32 @@ def get_item(item_id: str) -> dict | None:
         return _read()["items"].get(item_id)
 
 
+def _next_nr(items: dict) -> int:
+    return max([int(it.get("nr") or 0) for it in items.values()] or [0]) + 1
+
+
 def set_doc(collection: str, doc_id: str, value: dict) -> None:
     if collection not in ("items", "meta") or not ID_RE.match(doc_id):
         raise ValueError("invalid document path")
     with _lock:
         data = _read()
+        if collection == "items" and not value.get("nr"):
+            # running item number (sticker on the bag), kept when the page saves a doc without it
+            old = data["items"].get(doc_id) or {}
+            value["nr"] = old.get("nr") or _next_nr(data["items"])
         data[collection][doc_id] = value
+        _write(data)
+
+
+def ensure_numbers() -> None:
+    """Gives every item without a number one, oldest first (once, for items from before numbers existed)."""
+    with _lock:
+        data = _read()
+        missing = [(it.get("created") or "", i) for i, it in data["items"].items() if not it.get("nr")]
+        if not missing:
+            return
+        for _, i in sorted(missing):
+            data["items"][i]["nr"] = _next_nr(data["items"])
         _write(data)
 
 
