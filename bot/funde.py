@@ -80,8 +80,8 @@ def remember_entry(entry: dict) -> None:
     Telegram message (bot/tgkonto.py), so "In Zentrale" works for it too."""
     with _listings_lock:
         old = _listings.get(entry["id"])
-        if old:
-            entry = {**entry, "status": old.get("status", "neu")}
+        if old:  # keep what the app added (status, price check)
+            entry = {**entry, **{k: old[k] for k in ("status", "preischeck") if k in old}}
         _listings[entry["id"]] = entry
         while len(_listings) > MAX_REMEMBERED:
             _listings.popitem(last=False)
@@ -112,6 +112,22 @@ def finds() -> list[dict]:
     """Stored finds, newest first."""
     with _listings_lock:
         return [dict(v, id=k) for k, v in reversed(_listings.items())]
+
+
+def find(listing_id: str) -> dict | None:
+    with _listings_lock:
+        entry = _listings.get(str(listing_id))
+        return dict(entry, id=str(listing_id)) if entry else None
+
+
+def set_find_field(listing_id: str, key: str, value) -> bool:
+    with _listings_lock:
+        entry = _listings.get(str(listing_id))
+        if not entry:
+            return False
+        entry[key] = value
+        _save_listings()
+    return True
 
 
 def set_find_status(listing_id: str, status: str) -> bool:

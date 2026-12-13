@@ -119,6 +119,12 @@ def api_fund_zentrale(listing_id: str):
     return jsonify({"message": funde.add_find_to_zentrale(listing_id)})
 
 
+@bp.route("/api/funde/<listing_id>/preischeck", methods=["POST"])
+def api_fund_preischeck(listing_id: str):
+    from zentrale import preischeck
+    return jsonify(preischeck.check(listing_id))
+
+
 @bp.route("/api/funde/<listing_id>/status", methods=["POST"])
 def api_fund_status(listing_id: str):
     from bot import funde
@@ -166,8 +172,9 @@ def api_telegram():
             "konto": tgkonto.status() if extern else None}
     if request.args.get("since") == str(last):  # nothing new: answer cheaply (polled every second)
         return jsonify(dict(head, unchanged=True))
-    status = {f["id"]: f.get("status") for f in funde.finds()}
-    msgs = [dict(m, status=status.get(m["find"])) if m.get("find") else m for m in chatlog.messages()[-300:]]
+    known = {f["id"]: f for f in funde.finds()}
+    msgs = [dict(m, status=known.get(m["find"], {}).get("status"), preischeck=known.get(m["find"], {}).get("preischeck"))
+            if m.get("find") else m for m in chatlog.messages()[-300:]]
     return jsonify(dict(head, messages=msgs))
 
 

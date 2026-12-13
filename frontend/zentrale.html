@@ -126,6 +126,8 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .msg .txt a{color:inherit}
 .msg .time{font-size:11px;opacity:.6;text-align:right;padding:0 12px 6px}
 .msg .act{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}
+.msg .preis{margin:0 12px 10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:13px;display:flex;flex-direction:column;gap:6px}
+.msg .preis table{border-collapse:collapse}.msg .preis td{padding:2px 8px 2px 0}.msg .preis td:last-child{text-align:right}
 .msg .kb{display:flex;flex-direction:column;gap:4px;padding:0 8px 8px}.msg .kb div{display:flex;gap:4px}.msg .kb button,.msg .kb a{flex:1}
 .tgsend{position:sticky;bottom:0;display:flex;gap:6px;padding:10px 120px 10px 0;background:var(--bg)}.tgsend input{flex:1}
 .tglogin{max-width:420px;margin:30px auto;display:flex;flex-direction:column;gap:10px}.tglogin .err{color:var(--warn)}.tglogin .mute{color:var(--mute)}
@@ -573,13 +575,37 @@ function telegramView(){
     const img = tgImg(m.photo), url = (String(m.text).match(/https:\/\/www\.vinted\.[a-z.]+\/items\/[^\s]+/) || [])[0];
     let act = '';
     if (m.find) act = `<div class="act">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><button class="small pri">Auf Vinted öffnen</button></a>` : ''}
-      ${m.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(m.find)}',this)">📥 In Zentrale</button>`}</div>`;
+      ${m.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(m.find)}',this)">📥 In Zentrale</button>`}
+      ${!m.preischeck && !tgHot(m.text) ? `<button class="small" onclick="fundPreis('${esc(m.find)}',this)">💰 Lohnt sich das?</button>` : ''}</div>${tgPreisBox(m.preischeck)}`;
     h += `<div class="msg ${m.von === 'ich' ? 'ich' : ''}">${img ? `<a href="${esc(url || img)}" target="_blank" rel="noopener"><img src="${esc(img)}" loading="lazy" alt=""></a>` : ''}
       <div class="txt">${linkify(m.text)}</div>${tgKeyboard(m)}${act}<div class="time">${m.edit ? 'bearbeitet · ' : ''}${d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'})}</div></div>`;
   }
   if (tgKonto) h += `<div class="tgsend"><input id="tgSendIn" data-tg="1" placeholder="Nachricht an ${esc(tgKonto.bot || 'den Bot')} …" onkeydown="if(event.key==='Enter')tgSend()"><button class="pri" onclick="tgSend()">Senden</button></div>`;
   return h + '</div>';
 }
+function tgHot(t){ const first = String(t || '').trimStart().split('\n')[0]; return first.startsWith('⚡') || String(t || '').includes('HOT:'); }
+const eur2 = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? '?' : (+v).toFixed(2).replace('.', ',') + ' €';
+function tgPreisBox(p){
+  if (!p) return '';
+  const farbe = {kaufen:'b-on', verhandeln:'b-sold', lassen:'b-old'}[p.empfehlung] || '';
+  const zeit = {schnell:'schnell (unter 1 Woche)', mittel:'mittel (1–3 Wochen)', langsam:'langsam (länger)'}[p.verkaufszeit] || p.verkaufszeit;
+  const g = p.gewinn_eur;
+  return `<div class="preis"><div class="flex"><b>💰 Preischeck</b><span class="badge ${farbe}">${esc(String(p.empfehlung || '').toUpperCase())}</span></div>
+    <div>${esc(p.was || '')}</div>
+    <table><tr><td>Verkauf realistisch</td><td>${eur2(p.verkauf_von_eur)} – ${eur2(p.verkauf_bis_eur)}</td></tr>
+    <tr><td>Einkauf (inkl. Gebühr + Versand)</td><td>${eur2(p.kosten_eur)}</td></tr>
+    <tr><td>Gewinn ca.</td><td><b>${g === null || g === undefined ? '?' : eur2(g)}</b></td></tr>
+    <tr><td>Höchstens zahlen</td><td>${eur2(p.max_einkauf_eur)}</td></tr>
+    <tr><td>Angebot schicken</td><td>${eur2(p.angebot_eur)}</td></tr>
+    <tr><td>Verkauft sich</td><td>${esc(zeit || '')}</td></tr></table>
+    <div>${esc(p.begruendung || '')}</div>${(p.risiken || []).length ? `<div class="hint">⚠️ ${p.risiken.map(esc).join(' · ')}</div>` : ''}</div>`;
+}
+window.fundPreis = async (id, btn) => {
+  btn.disabled = true; btn.textContent = 'KI prüft …';
+  const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/preischeck', {method:'POST'}); const j = await r.json().catch(() => ({}));
+  if (!j.ok) { toast(j.error || 'Preischeck ging nicht', 6000); btn.disabled = false; btn.textContent = '💰 Lohnt sich das?'; return; }
+  tgForce = true; tgLastN = -1; loadTelegram();
+};
 window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); tgForce = true; tgLastN = -1; loadTelegram(); };
 // Bot dashboard opens inside the app (closing it never closes the app window)
 window.openBot = () => {
