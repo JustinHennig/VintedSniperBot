@@ -47,6 +47,8 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist gitignored, weil der Bot sie selbst ändert).
 
+**Gemeinsame Einstellungen:** `einstellungen.json` (im Repo) enthält die Suchen und Regeln, die für alle Bots gelten (PC und Pi). Eine Änderung daran erreicht nach dem Push auf `main` jeden Bot. `config.json` enthält nur, was auf diesem Gerät anders ist (z. B. `port`, `funde_in_app`, eine lokal abgeschaltete Suche) und hat bei jedem Wert Vorrang. Änderungen über Dashboard oder Telegram landen in `config.json`, nur die Abweichung wird gespeichert. Ohne `einstellungen.json` gilt allein `config.json`.
+
 `config.json` enthält alle Suchen und allgemeinen Einstellungen. Enthalten ist nur eine deaktivierte Beispielsuche — Suchen lassen sich auch direkt im Dashboard anlegen.
 
 ```json
@@ -163,7 +165,7 @@ Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskl
 
 | Feld | Bedeutung |
 | --- | --- |
-| `funde_in_app` | `true` = jeder Treffer erscheint auch im Tab „Funde“ der App (mit Knopf „📥 In Zentrale“) |
+| `funde_in_app` | `true` = die App-Seite „Telegram“ zeigt den Bot-Chat 1:1 (Treffer mit Knopf „📥 In Zentrale“, Antworten, deine Nachrichten) |
 | `telegram_meldungen` | `false` = Treffer nur noch in der App, nicht mehr in Telegram (nur zusammen mit `funde_in_app`) |
 | `ki_analyse` | `true` = jeder Treffer bekommt die 6-Punkte-Analyse (Echtheit, Etikett, Mängel, Schnitt/Waschung, schlechte Fotos, Gewinn). Braucht den Gemini-Schlüssel |
 | `min_gewinn_eur` | Treffer mit kleinerem geschätztem Gewinn werden nicht gemeldet (0 = aus) |
@@ -172,7 +174,7 @@ Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskl
 
 **credentials.json:** Chat, Listing-Texte und Analyse laufen über den vorhandenen `gemini`-Block (kostenloses Kontingent, keine Kosten). Optional `"chat_model"` im `gemini`-Block.
 
-**Ablauf:** Fund im Tab „Funde“ (oder Telegram) → „📥 In Zentrale“ (EK inkl. Käuferschutz + Versand wird übernommen) → Teil ist da: im Tab „Fotos“ die Fotos hochladen (inkl. Zettel mit Maßen) → die App legt sie auf den Beton-Hintergrund (Perspektive und Licht wie im Original, nichts wird abgeschnitten), liest Zettel und Etikett, schreibt Titel/Hashtags und speichert alles in der Zentrale (ZIP zum Laden). Telegram bleibt reiner Sniper-Bot, die Bildbearbeitung läuft nur in der App. Unten rechts „KI fragen“: Chat über Artikel, Preise und Verkäufe (kann Preise und Verkäufe direkt eintragen).
+**Die App hat 3 Seiten:** *Listing-Zentrale* (Artikel, Texte zum Kopieren, Statistik), *Telegram* (der Bot-Chat 1:1, Treffer mit „📥 In Zentrale“; EK inkl. Käuferschutz + Versand wird übernommen) und *Fotos* (Fotos inkl. Zettel hochladen → Beton-Hintergrund mit Perspektive und Licht wie im Original, nichts wird abgeschnitten; Zettel und Etikett werden gelesen, Titel/Hashtags geschrieben, alles landet in der Zentrale, ZIP zum Laden). Telegram bleibt reiner Sniper-Bot. Unten rechts „KI fragen“: Chat über Artikel, Preise und Verkäufe.
 
 Daten liegen in `data/zentrale/` (`zentrale.json`, `fotos/`, `thumbs/`, nicht in Git). Der Bot loggt sich nirgends ein, kauft nichts und postet nichts.
 

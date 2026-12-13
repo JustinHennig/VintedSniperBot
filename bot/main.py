@@ -49,6 +49,9 @@ CONFIG_FILE = PROJECT_ROOT / "config.json"
 # deployment's git pull conflict with those edits.
 CONFIG_EXAMPLE_FILE = PROJECT_ROOT / "config.example.json"
 CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
+# Searches and rules shared by every bot (PC and Pi), tracked in git so a push
+# to main reaches all of them. config.json only holds what differs locally.
+SHARED_FILE = PROJECT_ROOT / "einstellungen.json"
 
 logger = logging.getLogger(__name__)
 _seen_lock = Lock()
@@ -317,6 +320,9 @@ def _hide_token(record: logging.LogRecord) -> bool:
 # Reads config.json and merges credentials.json on top (credentials take priority).
 # credentials.json is gitignored and holds API keys / tokens.
 def load_config() -> dict:
+    shared = _load_shared()
+    if not CONFIG_FILE.exists() and shared:
+        CONFIG_FILE.write_text('{"settings": {}}\n', encoding="utf-8")  # all from the shared file
     if not CONFIG_FILE.exists():
         if not CONFIG_EXAMPLE_FILE.exists():
             print(f"[ERROR] Konfigurationsdatei nicht gefunden: {CONFIG_FILE}")
@@ -325,7 +331,7 @@ def load_config() -> dict:
         shutil.copyfile(CONFIG_EXAMPLE_FILE, CONFIG_FILE)
         print(f"[INFO] {CONFIG_FILE.name} aus {CONFIG_EXAMPLE_FILE.name} erstellt.")
     with CONFIG_FILE.open(encoding="utf-8") as f:
-        config = json.load(f)
+        config = _with_shared(shared, json.load(f))
 
     # Merge credentials if the file exists
     if CREDENTIALS_FILE.exists():
@@ -340,11 +346,54 @@ def load_config() -> dict:
     return config
 
 
+def _load_shared() -> dict:
+    if not SHARED_FILE.exists():
+        return {}
+    with SHARED_FILE.open(encoding="utf-8") as f:
+        return json.load(f)
+
+
+# Shared settings with the local config on top: local settings win key by key,
+# a local search with the same name overrides single fields of the shared one,
+# local-only searches come after the shared ones.
+def _with_shared(shared: dict, local: dict) -> dict:
+    config = {**shared, **local}
+    config["settings"] = {**shared.get("settings", {}), **local.get("settings", {})}
+    own = {s.get("name"): s for s in local.get("searches", [])}
+    names = {s.get("name") for s in shared.get("searches", [])}
+    config["searches"] = ([{**s, **own.get(s.get("name"), {})} for s in shared.get("searches", [])]
+                          + [s for s in local.get("searches", []) if s.get("name") not in names])
+    return config
+
+
+# Reverse of _with_shared: only what differs from the shared file goes into
+# config.json, so a later change to the shared file still reaches this bot.
+def _local_part(config: dict, shared: dict) -> dict:
+    local = {k: v for k, v in config.items() if k not in ("settings", "searches") or not shared}
+    if not shared:
+        return local
+    base = shared.get("settings", {})
+    local["settings"] = {k: v for k, v in config.get("settings", {}).items() if base.get(k, object()) != v}
+    by_name = {s.get("name"): s for s in shared.get("searches", [])}
+    searches = []
+    for s in config.get("searches", []):
+        common = by_name.get(s.get("name"))
+        diff = s if common is None else {k: v for k, v in s.items() if common.get(k, object()) != v}
+        if diff:
+            searches.append({"name": s.get("name"), **diff})
+    kept = {s.get("name") for s in config.get("searches", [])}
+    # shortcut: a shared search deleted here is only switched off locally
+    searches += [{"name": n, "enabled": False} for n in by_name if n not in kept]
+    if searches:
+        local["searches"] = searches
+    return local
+
+
 # Returns a copy of the config without the values load_config merged in from
-# credentials.json, so writing the config back never leaks tokens into
-# config.json (which is tracked by git).
+# credentials.json and the shared file, so writing the config back never
+# leaks tokens into config.json and keeps shared settings shared.
 def config_without_credentials(config: dict) -> dict:
-    stripped = json.loads(json.dumps(config))
+    stripped = _local_part(json.loads(json.dumps(config)), _load_shared())
     if not CREDENTIALS_FILE.exists():
         return stripped
     with CREDENTIALS_FILE.open(encoding="utf-8") as f:
