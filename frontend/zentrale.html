@@ -542,7 +542,10 @@ async function loadTelegram(){
 // live push from the server (instant, also when the window is minimized); the 1 s polling is only a fallback
 try { const es = new EventSource('/api/telegram/stream'); es.onmessage = e => { if (+e.data !== tgFetchedN) loadTelegram(); }; } catch(e){}
 // chat always shows the newest message: scroll down after rendering and again when pictures finish loading
-function tgScrollBottom(){ window.scrollTo(0, document.body.scrollHeight); }
+// only while the user is at the bottom: scrolling up to older messages must not be undone by new messages or lazy pictures
+let tgStick = true;
+function tgScrollBottom(force){ if (force) tgStick = true; if (tgStick) window.scrollTo(0, document.body.scrollHeight); }
+window.addEventListener('scroll', () => { if (view === 'telegram') tgStick = window.innerHeight + window.scrollY >= document.body.scrollHeight - 150; }, {passive: true});
 document.addEventListener('load', e => { if (view === 'telegram' && e.target.tagName === 'IMG') tgScrollBottom(); }, true);
 document.addEventListener('visibilitychange', tgBadge); window.addEventListener('focus', tgBadge);
 setInterval(loadTelegram, 1000); setTimeout(loadTelegram, 300);
@@ -576,7 +579,7 @@ window.tgSend = async () => {
   const r = await fetch('/api/telegram/senden', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
   const j = await r.json().catch(() => ({}));
   el.disabled = false;
-  if (j.ok) { el.value = ''; el.focus(); } else toast('Senden ging nicht: ' + (j.error || r.status), 5000);
+  if (j.ok) { el.value = ''; el.focus(); tgStick = true; } else toast('Senden ging nicht: ' + (j.error || r.status), 5000);
   tgLastN = -1; loadTelegram();
 };
 window.tgPress = async (key, i, j, btn) => {
@@ -650,7 +653,7 @@ window.openBot = () => {
 };
 window.closeBot = () => document.getElementById('botwin')?.remove();
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBot(); });
-window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, 0); if (v === 'telegram') tgScrollBottom(); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
+window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0, 0); if (v === 'telegram') tgScrollBottom(true); if (v === 'telegram') { tgLastN = -1; tgBadge(); loadTelegram(); } };
 function render(){
   const app = document.getElementById('app');
   const page = view === 'telegram' ? 'telegram' : view === 'fotos' ? 'fotos' : 'zentrale';
