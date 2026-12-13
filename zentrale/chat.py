@@ -132,7 +132,7 @@ def _t_aendern(item_id: str, aenderungen_json: str):
 
 def _t_verkauf(item_id: str, preis: float, datum: str = "", plattform: str = "vinted"):
     def change(it):
-        it["sold"] = {"platform": plattform, "price": preis, "date": datum or date.today().isoformat()}
+        it["sold"] = {"platform": plattform, "price": preis, "date": datum or date.today().isoformat(), "versand": "offen"}
     try:
         it = store.update_item(item_id, change)
     except KeyError:
