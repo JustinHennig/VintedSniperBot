@@ -464,8 +464,11 @@ def _parse_description(payload: str) -> str:
 # read from the photos), or None. Same matching rules as for the title.
 # A blocked word right after a negation ("kein Stretch", "not skinny",
 # "non stretch", "pas skinny") describes what the item is NOT — no block.
+# Only an intensifier may stand in between ("nicht zu skinny"): any other word
+# would let "ohne Flecken skinny fit" through.
 _NEGATION_RE = re.compile(
-    r"(?:\b(?:kein|keine|keinen|nicht|ohne|no|not|non|pas|sans|senza|sin|niet|geen|zero|0)\b|\bnon-)[\s\-:,]*(?:\w+[\s\-]+)?$")
+    r"(?:\b(?:kein|keine|keinen|nicht|ohne|no|not|non|pas|sans|senza|sin|niet|geen|zero|0)\b|\bnon-)[\s\-:,]*"
+    r"(?:(?:zu|so|sehr|mehr|super|richtig|wirklich|too|very|really)[\s\-]+)?$")
 
 
 def blocked_keyword_in(text: str, search_config: dict) -> str | None:

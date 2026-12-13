@@ -15,16 +15,12 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 
-import schedule
-
 from bot import bildcheck
 from bot.notifier import (
     active_chat_ids,
     notify_new_listing,
-    send_startup_message,
     send_telegram_message,
     send_telegram_photo,
-    validate_telegram_config,
 )
 from bot.scraper import (
     is_listing_closed,
@@ -137,6 +133,8 @@ def _watch_for_quick_sale(listing, est_age, name: str, settings: dict | None) ->
 
 
 def check_quick_sales(tg_config: dict) -> None:
+    # Recipients who paused ("stop") get no quick-sale notes either
+    tg_config = {**tg_config, "chat_id": active_chat_ids(tg_config)}
     now = time.time()
     with _seen_lock:
         _sale_watch_sync(save=False)
@@ -147,6 +145,8 @@ def check_quick_sales(tg_config: dict) -> None:
                      key=lambda i: _sale_watch[i]["due"])[:QUICK_SALE_CHECKS_PER_CYCLE]
         items = [(i, _sale_watch.pop(i)) for i in due]
         _sale_watch_sync(save=True)
+    if not tg_config["chat_id"]:
+        return
     for lid, w in items:
         closed = is_listing_closed(w["url"])
         if closed:
@@ -334,9 +334,10 @@ def _seen_key(search_name: str, listing_id: str) -> str:
     return f"{search_name}|{listing_id}"
 
 
-# Seen-set key marking a search as initialised ("Nike Tech Fleece|init"). Without
-# it a search whose first run found no listings at all would count as new in
-# every cycle — and its first listing would be marked as seen instead of sent.
+# Seen-set key marking a search as initialised ("Nike Tech Fleece|init"). Its
+# absence alone means "first run": old "name|id" keys of a deleted search with
+# the same name must not count, and a search whose first run found no listings
+# must not stay new forever.
 _INIT_SUFFIX = "|init"
 
 
@@ -373,6 +374,8 @@ def load_seen_listings(path: str) -> set[str]:
 
 
 # Saves seen listing IDs with ISO timestamps to disk using an atomic write.
+# Also drops IDs older than SEEN_MAX_AGE_DAYS from `seen` itself, so the set
+# doesn't grow until the next restart. Call with _seen_lock held.
 def save_seen_listings(path: str, seen: set[str]) -> None:
     p = project_path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -393,10 +396,16 @@ def save_seen_listings(path: str, seen: set[str]) -> None:
         id_: now_iso if id_.endswith(_INIT_SUFFIX) else existing.get(id_, now_iso)
         for id_ in seen
     }
+    # Same isoformat on both sides, so comparing the strings compares the times
+    cutoff = (datetime.now() - timedelta(days=SEEN_MAX_AGE_DAYS)).isoformat()
+    expired = {id_ for id_, ts in timestamps.items() if isinstance(ts, str) and ts < cutoff}
+    seen.difference_update(expired)
+    for id_ in expired:
+        del timestamps[id_]
     # Atomic write: write to .tmp then replace so a crash never corrupts the file
     tmp = p.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as f:
-        json.dump(timestamps, f, indent=2, sort_keys=True)
+        json.dump(timestamps, f)
     try:
         tmp.replace(p)
     except PermissionError:
@@ -433,6 +442,91 @@ def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> N
         logger.info(f"Skipped listing {listing_id}: {what} after {MAX_ATTEMPTS} attempts")
 
 
+# Reason to drop a listing once its item page is loaded — blocked seller, age,
+# total price, reseller signs, AI photo check — or None to send it. Cheap
+# listings skip the reseller and AI rules. Sets listing.ki.
+def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_hours) -> str | None:
+    if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
+        return f"Gesperrter Verkäufer '{listing.seller_name}'"
+    good, reason = check_item_details(listing, search_config, max_age_hours,
+                                      settings.get("price_tolerance_eur", 0),
+                                      settings.get("nur_artikelpreis", False))
+    if not good:
+        return reason
+
+    if listing.cheap:
+        # Cheap jeans skip all other rules, but plain denim without any
+        # visible wash is never sent.
+        min_wash = settings.get("min_waschung")
+        if min_wash and bildcheck.is_enabled(settings) and bildcheck.item_type(search_config, listing) == "jeans":
+            listing.ki = bildcheck.check_listing(listing, "jeans")
+            if listing.ki:
+                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+                score = listing.ki.get("y2k_score")
+                if score is not None and score < min_wash:
+                    return f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {min_wash})"
+        return None
+
+    # Vintage shops: "vint" in the seller name ("vintage", "totorevint",
+    # "vintpull" …) plus many reviews
+    shop_reviews = settings.get("vintage_shop_min_reviews", 100)
+    if shop_reviews and "vint" in listing.seller_name.lower() \
+            and (listing.seller_review_count or 0) > shop_reviews:
+        return f"Reseller ('{listing.seller_name}', {listing.seller_review_count} Bewertungen)"
+
+    # Resellers stuff title/description with hashtags and emojis
+    max_tags = settings.get("max_hashtags", 3)
+    if max_tags and (n := count_hashtags(listing)) >= max_tags:
+        return f"Reseller ({n} Hashtags)"
+    kw = blocked_keyword_in(listing.description, search_config)
+    if kw:
+        return f"Gesperrtes Keyword in Beschreibung: '{kw}'"
+    max_emojis = settings.get("max_emojis", 5)
+    if max_emojis and (n := count_emojis(listing)) >= max_emojis:
+        return f"Reseller ({n} Emojis)"
+    if listing.frequent_uploader and settings.get("haeufige_uploads_filtern", False):
+        return "Reseller (Badge 'Häufige Uploads')"
+    if has_follower_discount(listing):
+        return "Reseller (Rabatt für Follower)"
+
+    # Cut-out product shots on pure white are resellers, not private sellers
+    min_white = settings.get("white_background_share", 0.6)
+    if min_white and not search_config.get("allow_white_background"):
+        share = white_background_share(listing.image_url)
+        if share is not None and share >= min_white:
+            return f"Reseller (weißer Hintergrund, {share:.0%} vom Rand)"
+
+    # Seller's wardrobe: many listings in total or many of the same brand.
+    # Only listings that passed everything above get here, and each
+    # seller is looked up at most every 6 h.
+    if not search_config.get("allow_business"):
+        reason = wardrobe_reseller_reason(listing, settings)
+        if reason:
+            return reason
+
+    # AI photo check (Gemini). A failed check never drops the listing.
+    typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None
+    if typ:
+        listing.ki = bildcheck.check_listing(listing, typ)
+    if listing.ki and typ == "jeans":
+        listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+        rules = effective_settings(settings)
+        # Good models (keywords_preferred) skip the minimum overall score;
+        # skinny, damage, colour and reseller signs still count.
+        if preferred_keywords(listing, search_config):
+            rules = {**rules, "min_gesamt": 0}
+        reason = bildcheck.reject_reason(listing.ki, rules)
+        # Colours this search does not want (e.g. black Diesel), as seen by the AI
+        if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
+            reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
+        if not reason:
+            kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
+            if kw:
+                reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
+        return reason
+    return None
+
+
 # Runs one search cycle for a single search config entry.
 # Vinted shows no posting date in search results, so new listings are told
 # apart from old ones only via the seen set: the first run of a search (no
@@ -465,9 +559,8 @@ def check_search(
         logger.warning(f"Search '{name}' has neither a query nor filters — skipped")
         return None
 
-    prefix = _seen_key(name, "")
     with _seen_lock:
-        first_run = not any(k.startswith(prefix) for k in seen)
+        first_run = _init_key(name) not in seen
 
     logger.info(f"Checking search: '{name}'" + (" (first run — marking current listings as seen)" if first_run else ""))
 
@@ -497,7 +590,6 @@ def check_search(
 
     new_count = 0
     checked_count = 0
-    seen_changed = False
     hot_likes = (settings or {}).get("hot_min_likes", 3)
     hot_minutes = (settings or {}).get("hot_max_age_minutes", 1)
     # Hot tiers: (likes, minutes) — e.g. 2 likes within 1 min OR 3 likes within
@@ -507,13 +599,14 @@ def check_search(
     with _seen_lock:
         for lid in [k for k, t in _first_seen.items() if time.time() - t > 2 * 3600]:
             del _first_seen[lid]
+        # Failure counts only matter while a listing is being retried
+        for lid in [k for k in _attempt_failures if k not in _first_seen]:
+            del _attempt_failures[lid]
 
     # Vinted answered, so the search counts as initialised — even if it has no
     # listings yet. Its first listing is then reported, not just marked as seen.
     with _seen_lock:
-        if _init_key(name) not in seen:
-            seen.add(_init_key(name))
-            seen_changed = True
+        seen.add(_init_key(name))
 
     # Newest first: Vinted listing IDs grow over time, and paid "Push" listings
     # (pinned at the top of the page regardless of age) shouldn't jump the queue.
@@ -555,7 +648,6 @@ def check_search(
             if recheck and not (listing.hot and listing.listing_id not in seen):
                 continue
             seen.add(key)
-            seen_changed = True
             already_notified = listing.listing_id in seen
 
         if first_run:
@@ -617,118 +709,10 @@ def check_search(
             if listing.age_hours is None:
                 listing.age_hours = est_age  # upload time missing on the page
 
-            if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
-                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrter Verkäufer '{listing.seller_name}'")
-                continue
-            good, reason = check_item_details(listing, search_config, max_age_hours,
-                                              (settings or {}).get("price_tolerance_eur", 0),
-                                              (settings or {}).get("nur_artikelpreis", False))
-            if not good:
-                with _seen_lock:
-                    _attempt_failures.pop(listing.listing_id, None)
+            reason = _detail_reject_reason(listing, search_config, settings or {}, max_age_hours)
+            if reason:
                 logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
                 continue
-
-            if not listing.cheap:
-                # Vintage shops: "vint" in the seller name ("vintage", "totorevint",
-                # "vintpull" …) plus many reviews
-                shop_reviews = (settings or {}).get("vintage_shop_min_reviews", 100)
-                if shop_reviews and "vint" in listing.seller_name.lower() \
-                        and (listing.seller_review_count or 0) > shop_reviews:
-                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller "
-                                f"('{listing.seller_name}', {listing.seller_review_count} Bewertungen)")
-                    continue
-
-                # Resellers stuff title/description with hashtags
-                max_tags = (settings or {}).get("max_hashtags", 3)
-                if max_tags and count_hashtags(listing) >= max_tags:
-                    with _seen_lock:
-                        _attempt_failures.pop(listing.listing_id, None)
-                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller ({count_hashtags(listing)} Hashtags)")
-                    continue
-
-                kw = blocked_keyword_in(listing.description, search_config)
-                if kw:
-                    with _seen_lock:
-                        _attempt_failures.pop(listing.listing_id, None)
-                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrtes Keyword in Beschreibung: '{kw}'")
-                    continue
-
-                max_emojis = (settings or {}).get("max_emojis", 5)
-                if max_emojis and count_emojis(listing) >= max_emojis:
-                    with _seen_lock:
-                        _attempt_failures.pop(listing.listing_id, None)
-                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller ({count_emojis(listing)} Emojis)")
-                    continue
-
-                if listing.frequent_uploader and (settings or {}).get("haeufige_uploads_filtern", False):
-                    with _seen_lock:
-                        _attempt_failures.pop(listing.listing_id, None)
-                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller (Badge 'Häufige Uploads')")
-                    continue
-
-                if has_follower_discount(listing):
-                    with _seen_lock:
-                        _attempt_failures.pop(listing.listing_id, None)
-                    logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller (Rabatt für Follower)")
-                    continue
-
-                # Cut-out product shots on pure white are resellers, not private sellers
-                min_white = (settings or {}).get("white_background_share", 0.6)
-                if min_white and not search_config.get("allow_white_background"):
-                    share = white_background_share(listing.image_url)
-                    if share is not None and share >= min_white:
-                        with _seen_lock:
-                            _attempt_failures.pop(listing.listing_id, None)
-                        logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Reseller (weißer Hintergrund, {share:.0%} vom Rand)")
-                        continue
-
-                # Seller's wardrobe: many listings in total or many of the same brand.
-                # Only listings that passed everything above get here, and each
-                # seller is looked up at most every 6 h.
-                if not search_config.get("allow_business"):
-                    reason = wardrobe_reseller_reason(listing, settings or {})
-                    if reason:
-                        with _seen_lock:
-                            _attempt_failures.pop(listing.listing_id, None)
-                        logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
-                        continue
-
-                # AI photo check (Gemini): skinny jeans and jackets without fur are not
-                # sent. A failed check never drops the listing.
-                typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings or {}) else None
-                if typ:
-                    listing.ki = bildcheck.check_listing(listing, typ)
-                if listing.ki and typ == "jeans":
-                    listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
-                    rules = effective_settings(settings or {})
-                    # Good models (keywords_preferred) skip the minimum overall score;
-                    # skinny, damage, colour and reseller signs still count.
-                    if preferred_keywords(listing, search_config):
-                        rules = {**rules, "min_gesamt": 0}
-                    reason = bildcheck.reject_reason(listing.ki, rules)
-                    # Colours this search does not want (e.g. black Diesel), as seen by the AI
-                    if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
-                        reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
-                    if not reason and listing.ki:
-                        kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
-                        if kw:
-                            reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
-                    if reason:
-                        logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
-                        continue
-            elif (settings or {}).get("min_waschung") and bildcheck.is_enabled(settings or {}) \
-                    and bildcheck.item_type(search_config, listing) == "jeans":
-                # Cheap jeans skip all other rules, but plain denim without any
-                # visible wash is never sent.
-                listing.ki = bildcheck.check_listing(listing, "jeans")
-                if listing.ki:
-                    listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
-                    score = listing.ki.get("y2k_score")
-                    if score is not None and score < settings["min_waschung"]:
-                        logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': "
-                                    f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {settings['min_waschung']})")
-                        continue
 
         # Sellers marked as resellers by the user never get through (any path)
         if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
@@ -749,8 +733,7 @@ def check_search(
             new_count += 1
             with _seen_lock:
                 _sent_times.append(time.time())
-                _attempt_failures.pop(listing.listing_id, None)
-                # Saved right away, not only when the search is done: if the bot
+                # Saved right away, not only when the cycle is done: if the bot
                 # is stopped in between (e.g. restarted by the auto-updater),
                 # the listing must not be sent a second time.
                 save_seen_listings(seen_file, seen)
@@ -761,9 +744,6 @@ def check_search(
                 seen.discard(listing.listing_id)
             _retry_next_cycle(listing.listing_id, key, seen, "notification not delivered")
 
-    if seen_changed:
-        with _seen_lock:
-            save_seen_listings(seen_file, seen)
     if first_run:
         logger.info(f"Search '{name}' initialised: {len(listings)} existing listings marked as seen.")
     else:
@@ -806,10 +786,7 @@ def _report_vinted_health(tg_config: dict, results: list) -> None:
 
 
 # Runs all enabled searches from config in parallel using a thread pool.
-def run_all_searches(config: dict, seen: set[str], stop_event=None) -> None:
-    import threading
-    if stop_event is None:
-        stop_event = threading.Event()  # never-set fallback for main.py standalone use
+def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
     tg_config = config.get("telegram", {})
     settings = config.get("settings", {})
     seen_file = settings.get("seen_listings_file", "seen_listings.json")
@@ -851,55 +828,13 @@ def run_all_searches(config: dict, seen: set[str], stop_event=None) -> None:
             else:
                 results.append(future.result())
 
+    # Once per cycle, not per search: the file holds every seen ID. Also when
+    # stopping, so the listings checked so far aren't checked again.
+    with _seen_lock:
+        save_seen_listings(seen_file, seen)
+
     if not stop_event.is_set():
         _report_vinted_health(tg_config, results)
         adjust_strictness(settings)
         check_quick_sales(tg_config)
 
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
-def main() -> None:
-    config = load_config()
-    settings = config.get("settings", {})
-    setup_logging(settings.get("log_file", "bot.log"))
-
-    global logger
-    logger = logging.getLogger("main")
-
-    tg_config = config.get("telegram", {})
-
-    if not validate_telegram_config(tg_config):
-        logger.error("Telegram nicht konfiguriert. Bot wird nicht gestartet.")
-        sys.exit(1)
-
-    seen_file = settings.get("seen_listings_file", "seen_listings.json")
-    seen: set[str] = load_seen_listings(seen_file)
-    logger.info(f"Loaded {len(seen)} previously seen listings.")
-
-    interval = parse_interval(settings.get("check_interval_minutes", 5))
-    active_names = [
-        search_name(s)
-        for s in config.get("searches", [])
-        if s.get("enabled", True)
-    ]
-    send_startup_message(tg_config, active_names)
-
-    # Run immediately on start, then on schedule
-    run_all_searches(config, seen)
-
-    schedule.every(interval).minutes.do(
-        run_all_searches, config=config, seen=seen
-    )
-
-    logger.info(f"Bot läuft. Intervall: alle {interval} Minuten. Strg+C zum Beenden.")
-
-    while True:
-        schedule.run_pending()
-        time.sleep(10)
-
-
-if __name__ == "__main__":
-    main()
