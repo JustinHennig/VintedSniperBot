@@ -100,14 +100,8 @@ def _run(job_id: str, files: list[Path], name: str, item_id: str, model: str) ->
     kinds = {int(f.get("nr", 0)): f.get("art") for f in (result or {}).get("fotos") or []}
     fields = ki.to_item_fields(result) if result else {}
 
-    item = store.get_item(item_id) if item_id else None
-    if not item:
-        item_id = store.make_id(name or fields.get("name") or "artikel")
-        item = {"created": date.today().isoformat(), "platforms": {}, "sold": None, "ek": 0}
-    for k, v in fields.items():  # AI fills only what's empty; EK, source link etc. stay
-        if v not in ("", None, {}) and not item.get(k):
-            item[k] = v
-    item["name"] = item.get("name") or name or fields.get("name") or item_id
+    if not (item_id and store.get_item(item_id)):
+        item_id = store.make_id(name or fields.get("name") or "artikel")  # created once the photos are done
 
     out_dir = store.FOTO_DIR / item_id
     if out_dir.exists():
@@ -137,11 +131,20 @@ def _run(job_id: str, files: list[Path], name: str, item_id: str, model: str) ->
             Path(dst).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src, dst)
         pics.append(f"fotos/{item_id}/{Path(dst).name}")
-    item["pics"] = pics
-    item["thumb"] = _thumb(store.BASE_DIR / pics[0], item_id)
-    if item.get("status") == "gekauft":
-        item.pop("status")
-    store.set_doc("items", item_id, item)
+    thumb = _thumb(store.BASE_DIR / pics[0], item_id)
+
+    # Applied to the item as it is now: edits made while the job ran (EK, sale …) stay
+    def change(item):
+        for k, v in fields.items():  # AI fills only what's empty; EK, source link etc. stay
+            if v not in ("", None, {}) and not item.get(k):
+                item[k] = v
+        item["name"] = item.get("name") or name or fields.get("name") or item_id
+        item["pics"], item["thumb"] = pics, thumb
+        if item.get("status") == "gekauft":
+            item.pop("status")
+    if not store.get_item(item_id):
+        store.set_doc("items", item_id, {"created": date.today().isoformat(), "platforms": {}, "sold": None, "ek": 0})
+    item = store.update_item(item_id, change)
 
     if skipped:
         warnings.append(f"Zettel erkannt (Foto {', '.join(map(str, skipped))}), nicht in den Bildern.")

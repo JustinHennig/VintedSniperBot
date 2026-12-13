@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 import requests
-from bot import bewertung
+from bot import analyse, bewertung
 from bot.bildcheck import format_lines as ki_lines
 from bot.scraper import Listing
 
@@ -179,6 +179,7 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
         lines[0] = f"💸 {lines[0]}"
         lines.append("💸 Sehr günstig — ohne Regeln & KI geschickt")
     lines.extend(ki_lines(listing.ki))
+    lines.extend(analyse.format_lines(getattr(listing, "analyse", None)))
     if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
         lines[0] = f"🔥 {lines[0]}"
 

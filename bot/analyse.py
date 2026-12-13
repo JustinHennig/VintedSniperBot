@@ -176,7 +176,7 @@ def format_lines(result: dict | None) -> list[str]:
                      f"Einkauf {_eur(result['kosten_eur'])})")
     tag = " · ".join(x for x in (result.get("modell"), result.get("groesse_etikett")) if x)
     if tag:
-        lines.append(f"🏷️ Etikett: {tag}")
+        lines.append(f"🔖 Etikett: {tag}")
     echt = {"plausibel": "✅ Echtheit plausibel", "zweifelhaft": "⚠️ Echtheit zweifelhaft",
             "unklar": "❔ Echtheit unklar"}.get(result.get("echtheit"), "")
     if echt:
