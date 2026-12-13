@@ -89,6 +89,11 @@ def _update() -> bool:
                                   "-r", "requirements-app.txt"], cwd=ROOT, capture_output=True, text=True,
                                  timeout=1800, creationflags=NO_WINDOW)
             _log("pip install " + ("ok" if pip.returncode == 0 else "failed:\n" + pip.stderr[-1500:]))
+        if "frontend/app.ico" in changed and os.name == "nt":  # new app icon: rebuild the shortcuts
+            subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File",
+                            str(ROOT / "deploy" / "windows" / "verknuepfung_erstellen.ps1")],
+                           cwd=ROOT, capture_output=True, timeout=60, creationflags=NO_WINDOW)
+            _log("shortcuts rebuilt with the new icon")
         return True
     except (OSError, subprocess.SubprocessError) as e:
         _log(f"update skipped: {e}")
