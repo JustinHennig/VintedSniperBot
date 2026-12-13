@@ -92,6 +92,8 @@ def send_telegram_message(tg_config: dict, body: str, reply_markup: dict | None 
     payload = {"text": body}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
+    from bot import chatlog
+    chatlog.add("bot", body)  # copy for the desktop app (only when it is on)
     return not _send_each(tg_config["bot_token"], "sendMessage", configured_chat_ids(tg_config), payload)
 
 
@@ -101,6 +103,8 @@ def send_telegram_photo(tg_config: dict, image_url: str, caption: str, reply_mar
     payload = {"photo": image_url, "caption": caption[:1024]}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
+    from bot import chatlog
+    chatlog.add("bot", caption, image_url)  # copy for the desktop app (only when it is on)
     return not _send_each(tg_config["bot_token"], "sendPhoto", configured_chat_ids(tg_config), payload, logging.WARNING)
 
 

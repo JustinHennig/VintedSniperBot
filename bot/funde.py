@@ -83,7 +83,10 @@ def notify(tg_config: dict, listing, search_name: str, settings: dict) -> bool:
     in_app = False
     if is_enabled(settings):
         try:
+            from bot import chatlog
             remember_listing(listing, settings, search_name)
+            entry = _listings.get(str(listing.listing_id)) or {}
+            chatlog.add("bot", entry.get("text", ""), entry.get("image", ""), str(listing.listing_id))
             in_app = True
         except Exception:
             logger.exception("Funde: storing find failed")

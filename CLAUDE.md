@@ -30,7 +30,7 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 | `bot/notifier.py` | Telegram Bot API: Nachrichten/Fotos senden, pausierte Chats |
 | `bot/feedback.py` | Vorschläge in `data/feedback.json` speichern und als GitHub-Issue anlegen (mit Nachholen bei Fehlern) |
 | `bot/analyse.py` | 6-Punkte-KI-Analyse eines Treffers (Gemini, `settings.ki_analyse`, `min_gewinn_eur`) |
-| `bot/funde.py` | Treffer für den App-Tab „Funde“ merken, „In Zentrale“ übernehmen (`settings.funde_in_app`, `telegram_meldungen`) |
+| `bot/funde.py`, `bot/chatlog.py` | Treffer merken und Telegram-Chat mitschreiben für die App-Seite „Telegram“, „In Zentrale“ übernehmen (`settings.funde_in_app`, `telegram_meldungen`) |
 | `fotos/pipeline.py` | Bildbearbeitung: Freistellen (rembg), Beton-Boden mit Perspektive/Licht, läuft im Kindprozess |
 | `zentrale/` | Listing-Zentrale: `store.py` (data/zentrale/zentrale.json), `web.py` (Flask), `ki.py` (Listing-Daten aus Fotos), `fotojob.py` (Tab „Fotos“: Upload → Bildbearbeitung), `chat.py` (KI-Chat über kostenloses Gemini) |
 | `app_start.pyw`, `deploy/windows/` | Desktop-Start mit Taskleisten-Verknüpfung (nur Windows-PC) |

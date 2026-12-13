@@ -110,18 +110,36 @@ h2.sec{font-size:17px;margin:0 0 4px}
 .fund img{width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--line);display:block}
 .fund .txt{padding:10px 12px;white-space:pre-wrap;font-size:13px;line-height:1.45;flex:1}
 .fund .act{display:flex;gap:6px;padding:0 12px 12px;flex-wrap:wrap}
+.pages{display:flex;gap:4px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px}
+.pages button{border:0;background:transparent;font-weight:600;padding:8px 16px}
+.pages button.on{background:var(--card);box-shadow:0 1px 3px #0002}
+.subbar{display:flex;gap:8px;max-width:1200px;margin:12px auto 0;padding:0 20px}
+.tg{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.tg .day{align-self:center;font-size:12px;color:var(--mute);background:var(--soft);border-radius:10px;padding:2px 10px;margin:6px 0}
+.msg{max-width:min(520px,85%);background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;overflow:hidden;align-self:flex-start}
+.msg.ich{align-self:flex-end;background:var(--acc);color:var(--accInk);border-color:var(--acc);border-radius:14px 14px 4px 14px}
+.msg img{width:100%;max-height:420px;object-fit:cover;display:block;background:var(--line)}
+.msg .txt{padding:8px 12px;white-space:pre-wrap;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.msg .txt a{color:inherit}
+.msg .time{font-size:11px;opacity:.6;text-align:right;padding:0 12px 6px}
+.msg .act{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}
 </style>
 </head>
 <body>
 <header>
-  <h1>Listing-Zentrale</h1>
+  <h1>Vinted App</h1>
+  <nav class="pages">
+    <button id="p-zentrale" onclick="go('list')">Listing-Zentrale</button>
+    <button id="p-telegram" onclick="go('telegram')">Telegram <span id="fundBadge" class="badge b-on" style="display:none"></span></button>
+    <button id="p-fotos" onclick="go('fotos')">Fotos</button>
+  </nav>
+  <a class="right hint" href="/">Bot-Einstellungen ›</a>
+</header>
+<div class="subbar" id="subbar">
   <button onclick="go('list')">Übersicht</button>
-  <button onclick="go('funde')">Funde <span id="fundBadge" class="badge b-on" style="display:none"></span></button>
-  <button onclick="go('fotos')">Fotos</button>
   <button onclick="go('stats')">Statistik</button>
   <button class="pri" onclick="go('edit')">+ Neuer Artikel</button>
-  <a class="right" href="/">Bot-Dashboard ›</a>
-</header>
+</div>
 <main id="app"><p class="center">Lädt …</p></main>
 <div class="toast" id="toast"></div>
 <div id="modal"></div>
@@ -359,14 +377,6 @@ async function put(it){
 async function change(id, fn){ const old = byId(id), it = structuredClone(old); if (!it) return; fn(it); const i = items.findIndex(x => x.id === id); items[i] = it; render(); if (!(await put(it))) { items[i] = old; render(); } }
 
 // ---------- views ----------
-let funde = [], fundeOn = true, fundeAlle = false;
-async function loadFunde(){
-  try { const r = await fetch('/api/funde', {cache:'no-store'}); const j = await r.json(); funde = j.funde || []; fundeOn = j.enabled; } catch(e){ return; }
-  const n = funde.filter(f => f.status === 'neu').length, b = document.getElementById('fundBadge');
-  if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
-  if (view === 'funde' && !(document.activeElement && document.activeElement.tagName === 'INPUT')) render();
-}
-setInterval(loadFunde, 15000); setTimeout(loadFunde, 300);
 // ---- Fotos: upload -> concrete floor + AI texts -> Zentrale item (runs on this PC)
 let fotoJob = null, fotoState = null, fotoFiles = [];
 function fotosView(){
@@ -410,33 +420,44 @@ async function fotoPoll(){
   if (fotoState.state === 'fertig' || fotoState.state === 'fehler') fotoJob = null; else setTimeout(fotoPoll, 3000);
   if (view === 'fotos') render();
 }
-function fundeView(){
-  if (!fundeOn) return '<p class="center">Funde-Tab ist aus. In config.json unter settings "funde_in_app": true setzen und den Bot neu starten.</p>';
-  const list = funde.filter(f => fundeAlle || f.status !== 'ausgeblendet');
-  let h = `<div class="flex" style="margin-bottom:12px"><h2 class="sec" style="margin:0">Funde vom Bot</h2><span class="hint">${list.length} Angebote, neueste zuerst · aktualisiert sich selbst</span>
-    <label class="right hint"><input type="checkbox" ${fundeAlle?'checked':''} onchange="fundeAlle=this.checked;render()"> ausgeblendete zeigen</label>
-    <button class="small" onclick="fundeAlleGesehen()">Alle als gesehen</button></div>`;
-  if (!list.length) return h + '<p class="center">Noch keine Funde. Sobald der Bot etwas findet, erscheint es hier (wie in Telegram).</p>';
-  return h + '<div class="funde">' + list.map(f => {
-    const url = safeUrl(f.url), img = safeUrl(f.image), text = String(f.text || f.title || '').replace(f.url || '#', '').trim();
-    const when = f.seen ? new Date(f.seen*1000).toLocaleString('de-DE', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
-    return `<div class="fund ${f.status === 'neu' ? 'neu' : ''}">${img ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(img)}" loading="lazy" alt=""></a>` : ''}
-      <div class="txt"><span class="hint">${esc(when)}</span>\n${esc(text)}</div>
-      <div class="act">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" onclick="fundStatus('${esc(f.id)}','gesehen')"><button class="small pri">Auf Vinted öffnen</button></a>` : ''}
-        ${f.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(f.id)}',this)">📥 In Zentrale</button>`}
-        ${f.status === 'ausgeblendet' ? `<button class="small" onclick="fundStatus('${esc(f.id)}','gesehen')">Einblenden</button>` : `<button class="small" onclick="fundStatus('${esc(f.id)}','ausgeblendet')">Ausblenden</button>`}</div></div>`;
-  }).join('') + '</div>';
+let tgMsgs = [], tgOn = true, tgLastN = 0, tgSeenN = +(localStorage.getItem('tgSeen') || 0);
+async function loadTelegram(){
+  try { const r = await fetch('/api/telegram', {cache:'no-store'}); const j = await r.json(); tgMsgs = j.messages || []; tgOn = j.enabled; } catch(e){ return; }
+  const last = tgMsgs.length ? tgMsgs[tgMsgs.length-1].n : 0;
+  if (view === 'telegram') { tgSeenN = last; localStorage.setItem('tgSeen', last); }
+  const unseen = tgMsgs.filter(m => m.n > tgSeenN && m.von === 'bot').length, b = document.getElementById('fundBadge');
+  if (b) { b.textContent = unseen; b.style.display = unseen ? '' : 'none'; }
+  if (view === 'telegram' && last !== tgLastN) { const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80; tgLastN = last; render(); if (atBottom) window.scrollTo(0, document.body.scrollHeight); }
 }
-window.fundStatus = async (id, st) => { await fetch('/api/funde/'+encodeURIComponent(id)+'/status', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status: st})}); loadFunde(); };
-window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); loadFunde(); };
-window.fundeAlleGesehen = async () => { for (const f of funde.filter(f => f.status === 'neu')) await fetch('/api/funde/'+encodeURIComponent(f.id)+'/status', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status:'gesehen'})}); loadFunde(); };
+setInterval(loadTelegram, 5000); setTimeout(loadTelegram, 300);
+function linkify(t){ return esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
+function telegramView(){
+  if (!tgOn) return '<p class="center">Die Telegram-Seite ist aus. In config.json unter settings "funde_in_app": true setzen und den Bot neu starten.</p>';
+  if (!tgMsgs.length) return '<p class="center">Noch keine Nachrichten. Alles, was der Bot ab jetzt in Telegram schreibt, erscheint auch hier.</p>';
+  let h = '<div class="tg">', lastDay = '';
+  for (const m of tgMsgs) {
+    const d = new Date(m.t*1000), day = d.toLocaleDateString('de-DE', {weekday:'short', day:'2-digit', month:'2-digit'});
+    if (day !== lastDay) { h += `<div class="day">${esc(day)}</div>`; lastDay = day; }
+    const img = safeUrl(m.photo), url = (String(m.text).match(/https:\/\/www\.vinted\.[a-z.]+\/items\/[^\s]+/) || [])[0];
+    let act = '';
+    if (m.find) act = `<div class="act">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><button class="small pri">Auf Vinted öffnen</button></a>` : ''}
+      ${m.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(m.find)}',this)">📥 In Zentrale</button>`}</div>`;
+    h += `<div class="msg ${m.von === 'ich' ? 'ich' : ''}">${img ? `<a href="${esc(url || img)}" target="_blank" rel="noopener"><img src="${esc(img)}" loading="lazy" alt=""></a>` : ''}
+      <div class="txt">${linkify(m.text)}</div>${act}<div class="time">${d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'})}</div></div>`;
+  }
+  return h + '</div>';
+}
+window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); tgLastN = -1; loadTelegram(); };
 window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0,0); };
 function render(){
   const app = document.getElementById('app');
+  const page = view === 'telegram' ? 'telegram' : view === 'fotos' ? 'fotos' : 'zentrale';
+  for (const p of ['zentrale','telegram','fotos']) document.getElementById('p-'+p)?.classList.toggle('on', p === page);
+  document.getElementById('subbar').style.display = page === 'zentrale' ? '' : 'none';
   if (!loaded) return;
   if (view === 'item') app.innerHTML = itemView(byId(current));
   else if (view === 'stats') app.innerHTML = statsView();
-  else if (view === 'funde') app.innerHTML = fundeView();
+  else if (view === 'telegram') app.innerHTML = telegramView();
   else if (view === 'fotos') app.innerHTML = fotosView();
   else if (view === 'edit') { app.innerHTML = editView(current ? byId(current) : null); sizePreview(); }
   else app.innerHTML = listView();
@@ -853,7 +874,7 @@ const timer = setTimeout(() => { if (!loaded) document.getElementById('app').inn
       .sort((a,b) => String(b.created||'').localeCompare(String(a.created||'')) || String(a.name||'').localeCompare(String(b.name||'')));
     loaded = true;
     const focus = document.activeElement && document.activeElement.tagName;
-    if (view === 'edit' || focus === 'INPUT' || focus === 'SELECT') return;
+    if (view === 'edit' || view === 'fotos' || view === 'telegram' || focus === 'INPUT' || focus === 'SELECT') return;
     render();
   }, err => { clearTimeout(timer); document.getElementById('app').innerHTML = '<p class="center">Laden fehlgeschlagen. Bitte Seite neu öffnen.</p>'; });
 })();
