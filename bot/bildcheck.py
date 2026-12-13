@@ -34,6 +34,9 @@ CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 REFERENCE_DIR = PROJECT_ROOT / "referenzen"
 
 DEFAULT_MODEL = "gemini-flash-lite-latest"
+# The free tier's daily quota counts per model: once the main model's is used
+# up, calls go to this one (credentials "fallback_model" overrides, "" = none).
+FALLBACK_MODEL = "gemini-3.1-flash-lite"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 MAX_LISTING_PHOTOS = 3
@@ -50,9 +53,10 @@ MAX_WAIT_SECONDS = 60
 QUOTA_PAUSE_MINUTES = 2
 DAILY_QUOTA_PAUSE_MINUTES = 60
 
-_lock = Lock()  # guards _next_call and _paused_until
+_lock = Lock()  # guards _next_call, _paused_until and _day_used_up
 _next_call = 0.0
 _paused_until: datetime | None = None
+_day_used_up: dict[str, datetime] = {}  # model -> when to try it again
 
 # Item type from search name / query / listing title
 # "hoodie" comes first so a "Sweatjacke" or "Zip Hoodie" gets the hoodie rules,
@@ -316,9 +320,43 @@ def _acquire_slot() -> bool:
     return True
 
 
+def _models(creds: dict) -> list[str]:
+    main = creds.get("model") or DEFAULT_MODEL
+    fallback = creds.get("fallback_model", FALLBACK_MODEL)
+    return [main] + ([fallback] if fallback and fallback != main else [])
+
+
+# Sends a generateContent request to the first model whose daily quota isn't
+# used up, moving on to the next one when it runs out. None on a quota error
+# (calls are then paused) — the caller goes on without AI.
+def generate(creds: dict, body: dict, timeout: int):
+    global _paused_until
+    models = _models(creds)
+    for model in models:
+        now = datetime.now()
+        with _lock:
+            if _day_used_up.get(model, now) > now:
+                continue
+        resp = requests.post(API_URL.format(model=model), json=body, timeout=timeout,
+                             headers={"x-goog-api-key": creds["api_key"]})
+        if resp.status_code != 429:
+            return resp
+        if "PerDay" not in resp.text:  # per-minute limit: short pause, no model change
+            with _lock:
+                _paused_until = now + timedelta(minutes=QUOTA_PAUSE_MINUTES)
+            logger.warning(f"Gemini rate limit — AI paused for {QUOTA_PAUSE_MINUTES} min: {resp.text[:300]}")
+            return None
+        with _lock:
+            _day_used_up[model] = now + timedelta(minutes=DAILY_QUOTA_PAUSE_MINUTES)
+        logger.warning(f"Gemini daily quota of {model} used up — next try in {DAILY_QUOTA_PAUSE_MINUTES} min")
+    with _lock:
+        _paused_until = min(_day_used_up.get(m, datetime.now()) for m in models)
+    logger.warning(f"Gemini daily quota of all models used up ({', '.join(models)}) — AI paused")
+    return None
+
+
 # Returns the verdict dict (plus "typ") or None if not checked.
 def check_listing(listing, typ: str) -> dict | None:
-    global _paused_until
     creds = _gemini_credentials()
     key = creds.get("api_key")
     photos = listing.photo_urls or ([listing.image_url] if listing.image_url else [])
@@ -349,14 +387,8 @@ def check_listing(listing, typ: str) -> dict | None:
                 "mediaResolution": "MEDIA_RESOLUTION_LOW",
             },
         }
-        model = creds.get("model") or DEFAULT_MODEL
-        resp = requests.post(API_URL.format(model=model), json=body, timeout=60,
-                             headers={"x-goog-api-key": key})
-        if resp.status_code == 429:
-            minutes = DAILY_QUOTA_PAUSE_MINUTES if "PerDay" in resp.text else QUOTA_PAUSE_MINUTES
-            with _lock:
-                _paused_until = datetime.now() + timedelta(minutes=minutes)
-            logger.warning(f"Gemini quota reached — AI check paused for {minutes} min: {resp.text[:300]}")
+        resp = generate(creds, body, timeout=60)
+        if resp is None:
             return None
         if not resp.ok:
             logger.warning(f"Gemini error {resp.status_code}: {resp.text[:300]}")

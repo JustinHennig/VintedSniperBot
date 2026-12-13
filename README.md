@@ -142,7 +142,7 @@ python server.py
 | `schnell_verkauft_minuten` | Jedes frische Inserat der Suchen (ohne weitere Regeln) wird nach so vielen Minuten nochmal geprüft; ist es dann verkauft, kommt eine kurze 💨-Meldung. Zum Lernen, was schnell weggeht. `0` = aus | `0` |
 | `price_tolerance_eur`     | So viele Euro darf der Gesamtpreis inkl. Käuferschutz und Versand über `max_price` liegen | `0` |
 | `nur_artikelpreis`        | `true`: Nur der Preis des Verkäufers zählt für `max_price`, Versand und Käuferschutz werden ignoriert (dann gilt `price_tolerance_eur` nicht) | `false` |
-| `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/` | `true` |
+| `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/`. Ist das Tageskontingent des Modells (`gemini.model`, Standard `gemini-flash-lite-latest`) aufgebraucht, nimmt der Bot `gemini-3.1-flash-lite` mit eigenem Kontingent (anderes per `gemini.fallback_model`, `""` = keins) | `true` |
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
 
 ---

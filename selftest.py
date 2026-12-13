@@ -143,4 +143,22 @@ assert _main.in_quiet_hours([2, 7], 2) and _main.in_quiet_hours([2, 7], 6) and n
 assert _main.in_quiet_hours([23, 6], 23) and _main.in_quiet_hours([23, 6], 0) and not _main.in_quiet_hours([23, 6], 12)
 assert not _main.in_quiet_hours([], 3)
 
+
+# Gemini: once the main model's daily quota is used up, calls go to the fallback model
+from types import SimpleNamespace
+from bot import bildcheck as _bc
+_calls = []
+def _fake_post(url, **kw):
+    _calls.append(url.split("/models/")[1].split(":")[0])
+    used_up = _calls[-1] == "main" or len(_calls) > 3
+    return SimpleNamespace(status_code=429 if used_up else 200, ok=not used_up, text="GenerateRequestsPerDay")
+_real_post, _bc.requests.post = _bc.requests.post, _fake_post
+_creds = {"api_key": "x", "model": "main", "fallback_model": "zweit"}
+assert _bc.generate(_creds, {}, 5).ok and _calls == ["main", "zweit"]  # switched within the same call
+assert _bc.generate(_creds, {}, 5).ok and _calls[-1] == "zweit"          # main stays skipped
+assert _bc.generate(_creds, {}, 5) is None and _bc._paused_until          # both used up: AI paused
+_bc.requests.post = _real_post
+_bc._day_used_up.clear()
+_bc._paused_until = None
+
 print("selftest OK")
