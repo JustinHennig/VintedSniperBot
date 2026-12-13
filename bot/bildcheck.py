@@ -17,7 +17,9 @@ import base64
 import json
 import logging
 import mimetypes
+import io
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -36,7 +38,8 @@ API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:gener
 MAX_LISTING_PHOTOS = 3
 MAX_REFERENCE_PHOTOS = 16
 # Free tier allows only a few requests per minute: keep calls spaced out.
-MIN_SECONDS_BETWEEN_CALLS = 6
+# 4.5 s = 13 calls a minute, just under the free tier's 15.
+MIN_SECONDS_BETWEEN_CALLS = 4.5
 # A search thread waits at most this long for its turn, then sends without check
 MAX_WAIT_SECONDS = 60
 # After a quota error (HTTP 429) no calls for this long: short for the
@@ -263,12 +266,36 @@ def _references(typ: str, n_item: int) -> tuple[list[dict], str]:
     return _image_parts(good + bad), text
 
 
+# Reference images are full-size PNGs (~0.5 MB each). Sent as they are, every
+# check uploaded ~9 MB and took seconds longer; the model only looks at them in
+# low resolution anyway. So each is shrunk once to a small JPEG and kept in
+# memory (re-read when the file changes).
+REFERENCE_MAX_SIDE = 768
+_ref_cache: dict[tuple[str, float], dict] = {}
+
+
+def _image_part(p: Path) -> dict:
+    key = (str(p), p.stat().st_mtime)
+    part = _ref_cache.get(key)
+    if part is None:
+        try:
+            from PIL import Image
+            with Image.open(p) as img:
+                img = img.convert("RGB")
+                img.thumbnail((REFERENCE_MAX_SIDE, REFERENCE_MAX_SIDE))
+                buf = io.BytesIO()
+                img.save(buf, "JPEG", quality=85)
+            part = {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}}
+        except Exception as e:  # no Pillow or unreadable image: send the file as it is
+            logger.debug(f"Reference {p.name} not shrunk: {e}")
+            mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
+            part = {"inline_data": {"mime_type": mime, "data": base64.b64encode(p.read_bytes()).decode()}}
+        _ref_cache[key] = part
+    return part
+
+
 def _image_parts(files: list[Path]) -> list[dict]:
-    parts = []
-    for p in files:
-        mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
-        parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(p.read_bytes()).decode()}})
-    return parts
+    return [_image_part(p) for p in files]
 
 
 def _photo_part(url: str) -> dict | None:
@@ -311,7 +338,9 @@ def check_listing(listing, typ: str) -> dict | None:
         return None
 
     try:
-        item_parts = [p for p in (_photo_part(u) for u in photos[:MAX_LISTING_PHOTOS]) if p]
+        # Photos loaded in parallel, not one after the other
+        with ThreadPoolExecutor(max_workers=MAX_LISTING_PHOTOS) as pool:
+            item_parts = [p for p in pool.map(_photo_part, photos[:MAX_LISTING_PHOTOS]) if p]
         if not item_parts:
             return None
         refs, ref_text = _references(typ, len(item_parts))
