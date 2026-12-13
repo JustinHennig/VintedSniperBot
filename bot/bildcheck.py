@@ -17,6 +17,7 @@ import base64
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
@@ -40,7 +41,8 @@ MAX_REFERENCE_PHOTOS = 16
 # Reference photos are shrunk to this size; the API works at low resolution anyway
 REFERENCE_MAX_SIDE = 768
 # Free tier allows only a few requests per minute: keep calls spaced out.
-MIN_SECONDS_BETWEEN_CALLS = 6
+# 4.5 s = 13 calls a minute, just under the free tier's 15.
+MIN_SECONDS_BETWEEN_CALLS = 4.5
 # A search thread waits at most this long for its turn, then sends without check
 MAX_WAIT_SECONDS = 60
 # After a quota error (HTTP 429) no calls for this long: short for the
@@ -326,7 +328,9 @@ def check_listing(listing, typ: str) -> dict | None:
         return None
 
     try:
-        item_parts = [p for p in (_photo_part(u) for u in photos[:MAX_LISTING_PHOTOS]) if p]
+        # Photos loaded in parallel, not one after the other
+        with ThreadPoolExecutor(max_workers=MAX_LISTING_PHOTOS) as pool:
+            item_parts = [p for p in pool.map(_photo_part, photos[:MAX_LISTING_PHOTOS]) if p]
         if not item_parts:
             return None
         refs, ref_text = _references(typ, len(item_parts))

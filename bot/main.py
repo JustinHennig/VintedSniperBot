@@ -530,6 +530,72 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
     return None
 
 
+# Listings of one search checked at the same time (item page + AI check)
+LISTING_WORKERS = 3
+
+
+# Second stage for a listing that passed the quick checks: item page, detail
+# rules, AI check, notification. Runs in a small thread pool so a slow AI check
+# doesn't hold up the listings behind it. True if the listing was sent.
+def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
+                    search_config: dict, settings: dict | None, max_age_hours,
+                    seen: set[str], seen_file: str, tg_config: dict) -> bool:
+    if not listing.hot:
+        # Item page: upload time, shipping price, seller rating.
+        # Without it the age is unknown, so the listing is never sent blind.
+        if not details_loaded and not fetch_item_details(listing):
+            _retry_next_cycle(listing.listing_id, key, seen, "details not loadable")
+            return False
+        if listing.age_hours is None:
+            listing.age_hours = est_age  # upload time missing on the page
+
+        reason = _detail_reject_reason(listing, search_config, settings or {}, max_age_hours)
+        if reason:
+            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+            return False
+
+    # Sellers marked as resellers by the user never get through (any path)
+    if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
+        logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrter Verkäufer '{listing.seller_name}'")
+        return False
+
+    # Reseller analysis (authenticity, tag, defects, style, photos, profit).
+    # Never drops a listing when it fails; only a too small profit does.
+    if not listing.hot and analyse.is_enabled(settings or {}):
+        listing.analyse = analyse.analyse_listing(listing, settings or {})
+        reason = analyse.reject_reason(listing.analyse, settings or {})
+        if reason:
+            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
+            return False
+
+    # Reserve the plain listing ID so a parallel search can't notify the same listing again
+    with _seen_lock:
+        if listing.listing_id in seen:
+            logger.info(f"Skipped listing {listing.listing_id}: already notified by another search")
+            return False
+        seen.add(listing.listing_id)
+
+    listing.preferred = preferred_keywords(listing, search_config)
+    logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
+                + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
+    # Telegram and/or the app's "Funde" tab (bot/funde.py)
+    if funde.notify(tg_config, listing, name, settings or {}):
+        with _seen_lock:
+            _sent_times.append(time.time())
+            # Saved right away, not only when the cycle is done: if the bot
+            # is stopped in between (e.g. restarted by the auto-updater),
+            # the listing must not be sent a second time.
+            save_seen_listings(seen_file, seen)
+        return True
+    else:
+        # Nobody got it (Telegram not reachable): release the reservation
+        # so the listing is sent in a later cycle instead of being lost.
+        with _seen_lock:
+            seen.discard(listing.listing_id)
+        _retry_next_cycle(listing.listing_id, key, seen, "notification not delivered")
+        return False
+
+
 # Runs one search cycle for a single search config entry.
 # Vinted shows no posting date in search results, so new listings are told
 # apart from old ones only via the seen set: the first run of a search (no
@@ -615,6 +681,8 @@ def check_search(
     # (pinned at the top of the page regardless of age) shouldn't jump the queue.
     listings.sort(key=lambda l: int(l.listing_id) if l.listing_id.isdigit() else 0, reverse=True)
 
+    pool = ThreadPoolExecutor(max_workers=LISTING_WORKERS)
+    jobs = []
     for listing in listings:
         if stop_event.is_set():
             break
@@ -703,59 +771,15 @@ def check_search(
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': wahrscheinlich zu alt (geschätzt ~{est_age:.0f} h)")
             continue
 
-        if not listing.hot:
-            # Item page: upload time, shipping price, seller rating.
-            # Without it the age is unknown, so the listing is never sent blind.
-            if not details_loaded and not fetch_item_details(listing):
-                _retry_next_cycle(listing.listing_id, key, seen, "details not loadable")
-                continue
-            if listing.age_hours is None:
-                listing.age_hours = est_age  # upload time missing on the page
+        jobs.append(pool.submit(_finish_listing, listing, key, est_age, details_loaded, name,
+                                search_config, settings, max_age_hours, seen, seen_file, tg_config))
 
-            reason = _detail_reject_reason(listing, search_config, settings or {}, max_age_hours)
-            if reason:
-                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
-                continue
-
-        # Sellers marked as resellers by the user never get through (any path)
-        if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
-            logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': Gesperrter Verkäufer '{listing.seller_name}'")
-            continue
-
-        # Reseller analysis (authenticity, tag, defects, style, photos, profit).
-        # Never drops a listing when it fails; only a too small profit does.
-        if not listing.hot and analyse.is_enabled(settings or {}):
-            listing.analyse = analyse.analyse_listing(listing, settings or {})
-            reason = analyse.reject_reason(listing.analyse, settings or {})
-            if reason:
-                logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': {reason}")
-                continue
-
-        # Reserve the plain listing ID so a parallel search can't notify the same listing again
-        with _seen_lock:
-            if listing.listing_id in seen:
-                logger.info(f"Skipped listing {listing.listing_id}: already notified by another search")
-                continue
-            seen.add(listing.listing_id)
-
-        listing.preferred = preferred_keywords(listing, search_config)
-        logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
-                    + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
-        # Telegram and/or the app's "Funde" tab (bot/funde.py)
-        if funde.notify(tg_config, listing, name, settings or {}):
-            new_count += 1
-            with _seen_lock:
-                _sent_times.append(time.time())
-                # Saved right away, not only when the cycle is done: if the bot
-                # is stopped in between (e.g. restarted by the auto-updater),
-                # the listing must not be sent a second time.
-                save_seen_listings(seen_file, seen)
-        else:
-            # Nobody got it (Telegram not reachable): release the reservation
-            # so the listing is sent in a later cycle instead of being lost.
-            with _seen_lock:
-                seen.discard(listing.listing_id)
-            _retry_next_cycle(listing.listing_id, key, seen, "notification not delivered")
+    for job in jobs:
+        try:
+            new_count += bool(job.result())
+        except Exception:
+            logger.exception(f"Checking a listing of '{name}' failed")
+    pool.shutdown()
 
     if first_run:
         logger.info(f"Search '{name}' initialised: {len(listings)} existing listings marked as seen.")
