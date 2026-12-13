@@ -21,8 +21,6 @@ from threading import Lock
 from bot import analyse, bildcheck, funde
 from bot.notifier import (
     active_chat_ids,
-    delete_listing_message,
-    update_listing_message,
     send_telegram_message,
     send_telegram_photo,
 )
@@ -544,7 +542,7 @@ def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> N
 
 # Reason to drop a listing once its item page is loaded — blocked seller, age,
 # total price, reseller signs — or None. Cheap listings skip the reseller rules.
-# The AI check comes separately (_ai_reject_reason), after the notification.
+# The AI check comes separately (_ai_reject_reason).
 def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_hours) -> str | None:
     if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
         return f"Gesperrter Verkäufer '{listing.seller_name}'"
@@ -626,8 +624,8 @@ LISTING_WORKERS = 3
 
 
 # Second stage for a listing that passed the quick checks: item page, detail
-# rules, notification, AI check. Runs in a small thread pool so a slow AI check
-# doesn't hold up the listings behind it. True if the listing was sent (and kept).
+# rules, AI check, notification. Runs in a small thread pool so a slow AI check
+# doesn't hold up the listings behind it. True if the listing was sent.
 def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
                     search_config: dict, settings: dict | None, max_age_hours,
                     seen: set[str], seen_file: str, tg_config: dict) -> bool:
@@ -651,12 +649,7 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         _skipped(listing, f"Gesperrter Verkäufer '{listing.seller_name}'")
         return False
 
-    # The AI takes seconds (more when several listings queue for it), so the
-    # listing goes out first and the AI result is added to the message after —
-    # or the message is deleted if the AI rejects it. With the desktop app's
-    # Funde tab the old order stays: check, then send.
-    send_first = not funde.is_enabled(settings)
-    if not listing.hot and not send_first:
+    if not listing.hot:
         reason = _ai_reject_reason(listing, search_config, settings)
         if reason:
             _skipped(listing, reason)
@@ -673,8 +666,7 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
     logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
                 + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
     # Telegram and/or the app's "Funde" tab (bot/funde.py)
-    sent = funde.notify(tg_config, listing, name, settings)
-    if not sent:
+    if not funde.notify(tg_config, listing, name, settings):
         # Nobody got it (Telegram not reachable): release the reservation
         # so the listing is sent in a later cycle instead of being lost.
         with _seen_lock:
@@ -686,17 +678,6 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         # is stopped in between (e.g. restarted by the auto-updater),
         # the listing must not be sent a second time.
         save_seen_listings(seen_file, seen)
-
-    if not listing.hot and send_first:
-        reason = _ai_reject_reason(listing, search_config, settings)
-        if reason:
-            delete_listing_message(tg_config, sent)
-            _skipped(listing, f"{reason} — Meldung wieder gelöscht")
-            return False
-        if listing.ki or getattr(listing, "analyse", None):
-            update_listing_message(tg_config, sent, listing, name)
-
-    with _seen_lock:
         _sent_times.append(time.time())
         if listing.listing_id in _sale_watch:
             _sale_watch[listing.listing_id]["gesendet"] = True
