@@ -4,6 +4,8 @@
 # bot/notifier.py for Telegram delivery).
 
 import json
+import re
+import threading
 import logging
 import shutil
 import sys
@@ -132,6 +134,18 @@ def _watch_for_quick_sale(listing, est_age, name: str, settings: dict | None) ->
         _sale_watch_sync(save=True)
 
 
+_quick_sale_running = Lock()  # one background run at a time
+
+
+def _check_quick_sales_bg(tg_config: dict) -> None:
+    try:
+        check_quick_sales(tg_config)
+    except Exception:
+        logger.exception("Quick-sale check failed")
+    finally:
+        _quick_sale_running.release()
+
+
 def check_quick_sales(tg_config: dict) -> None:
     # Recipients who paused ("stop") get no quick-sale notes either
     tg_config = {**tg_config, "chat_id": active_chat_ids(tg_config)}
@@ -149,7 +163,11 @@ def check_quick_sales(tg_config: dict) -> None:
         return
     for lid, w in items:
         closed = is_listing_closed(w["url"])
-        if closed:
+        if closed is None:  # page not loadable (e.g. 429): try again next time
+            with _seen_lock:
+                _sale_watch[lid] = w
+                _sale_watch_sync(save=True)
+        elif closed:
             logger.info(f"Quick sale: {lid} '{w['title'][:40]}' sold within {w['minutes']} min ({w['search']})")
             price = f"{w['price']:g} €" if w["price"] is not None else "?"
             text = (
@@ -273,7 +291,23 @@ def setup_logging(log_file: str) -> None:
         handlers.append(RotatingFileHandler(
             path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUP_COUNT, encoding="utf-8",
         ))
+    for h in handlers:
+        h.addFilter(_hide_token)
     logging.basicConfig(level=logging.INFO, format=fmt, handlers=handlers)
+
+
+# Network errors from requests contain the URL, and Telegram URLs contain the
+# bot token ("/bot123:ABC/sendPhoto"); the log is readable in the dashboard.
+_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
+
+
+def _hide_token(record: logging.LogRecord) -> bool:
+    msg = record.getMessage()
+    if _TOKEN_RE.search(msg):
+        record.msg, record.args = _TOKEN_RE.sub("bot<TOKEN>", msg), ()
+    if record.exc_info and not record.exc_text:  # tracebacks carry the URL too
+        record.exc_text = _TOKEN_RE.sub("bot<TOKEN>", logging.Formatter().formatException(record.exc_info))
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -873,5 +907,7 @@ def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
     if not stop_event.is_set():
         _report_vinted_health(tg_config, results)
         adjust_strictness(settings)
-        check_quick_sales(tg_config)
+        # Beside the cycle: the item page requests must not delay the next search
+        if _quick_sale_running.acquire(blocking=False):
+            threading.Thread(target=_check_quick_sales_bg, args=(tg_config,), daemon=True).start()
 
