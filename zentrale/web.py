@@ -1,0 +1,156 @@
+# Flask routes of the Listing-Zentrale (dashboard page /zentrale/).
+# The page talks to /api/zentrale/... with the same document model the
+# former claude.ai artifact used (collections "items" and "meta").
+
+import io
+import re
+import zipfile
+
+from flask import Blueprint, abort, jsonify, request, send_file, send_from_directory
+
+from zentrale import store
+
+bp = Blueprint("zentrale", __name__)
+_FILE_RE = re.compile(r"^[a-z0-9_-]+\.jpg$")
+
+
+@bp.route("/zentrale")
+def zentrale_redirect():
+    from flask import redirect
+    return redirect("/zentrale/")
+
+
+@bp.route("/zentrale/")
+def zentrale_page():
+    return send_from_directory(store.PROJECT_ROOT / "frontend", "zentrale.html")
+
+
+@bp.route("/zentrale/fotos/<item_id>/<name>")
+def zentrale_foto(item_id: str, name: str):
+    if not store.ID_RE.match(item_id) or not _FILE_RE.match(name):
+        abort(404)
+    return send_from_directory(store.FOTO_DIR / item_id, name, max_age=3600)
+
+
+@bp.route("/zentrale/thumbs/<name>")
+def zentrale_thumb(name: str):
+    if not _FILE_RE.match(name):
+        abort(404)
+    return send_from_directory(store.THUMB_DIR, name, max_age=3600)
+
+
+# All photos of an item as one ZIP (file names <item>_01.jpg …)
+@bp.route("/zentrale/zip/<item_id>")
+def zentrale_zip(item_id: str):
+    item = store.get_item(item_id)
+    if not item or not store.ID_RE.match(item_id):
+        abort(404)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for n, pic in enumerate(item.get("pics") or [], 1):
+            path = store.BASE_DIR / pic
+            if path.is_file() and store.BASE_DIR in path.resolve().parents:
+                z.write(path, f"{item_id}_{n:02d}.jpg")
+    buf.seek(0)
+    return send_file(buf, mimetype="application/zip", as_attachment=True, download_name=f"{item_id}.zip")
+
+
+@bp.route("/api/zentrale/data")
+def api_data():
+    data = store.snapshot()
+    return jsonify({
+        "version": store.version(),
+        "items": [{"id": k, "data": v} for k, v in data["items"].items()],
+        "meta": data["meta"],
+    })
+
+
+@bp.route("/api/zentrale/version")
+def api_version():
+    return jsonify({"version": store.version()})
+
+
+@bp.route("/api/zentrale/doc/<collection>/<doc_id>", methods=["PUT", "DELETE"])
+def api_doc(collection: str, doc_id: str):
+    try:
+        if request.method == "DELETE":
+            store.delete_doc(collection, doc_id)
+        else:
+            value = request.get_json(silent=True)
+            if not isinstance(value, dict):
+                return jsonify({"ok": False, "error": "JSON object required"}), 400
+            store.set_doc(collection, doc_id, value)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "version": store.version()})
+
+
+# AI chat panel of the app
+@bp.route("/api/chat", methods=["POST"])
+def api_chat():
+    from zentrale import chat
+    text = ((request.get_json(silent=True) or {}).get("text") or "").strip()
+    if not text:
+        return jsonify({"reply": "", "changed": False})
+    try:
+        return jsonify(chat.ask(text[:4000]))
+    except ImportError:
+        return jsonify({"reply": "Ein Paket fehlt. Im Bot-Ordner ausführen: pip install -r requirements-app.txt",
+                        "changed": False})
+
+
+@bp.route("/api/chat/reset", methods=["POST"])
+def api_chat_reset():
+    from zentrale import chat
+    chat.reset()
+    return jsonify({"ok": True})
+
+
+# Finds of the bot (same as the Telegram messages) for the app's "Funde" tab
+@bp.route("/api/funde")
+def api_funde():
+    from bot import funde
+    return jsonify({"enabled": funde.is_enabled(), "funde": funde.finds()})
+
+
+@bp.route("/api/funde/<listing_id>/zentrale", methods=["POST"])
+def api_fund_zentrale(listing_id: str):
+    from bot import funde
+    return jsonify({"message": funde.add_find_to_zentrale(listing_id)})
+
+
+@bp.route("/api/funde/<listing_id>/status", methods=["POST"])
+def api_fund_status(listing_id: str):
+    from bot import funde
+    status = (request.get_json(silent=True) or {}).get("status")
+    if status not in ("neu", "gesehen", "ausgeblendet", "zentrale"):
+        return jsonify({"ok": False}), 400
+    return jsonify({"ok": funde.set_find_status(listing_id, status)})
+
+
+# Photo editing ("Fotos" tab): upload -> background job -> Zentrale item
+@bp.route("/api/fotos", methods=["POST"])
+def api_fotos_start():
+    from zentrale import fotojob
+    files = request.files.getlist("fotos")
+    job_id, paths = fotojob.save_uploads(files)
+    if not paths:
+        return jsonify({"error": "Keine Fotos gefunden (JPG, PNG, HEIC oder eine ZIP)."}), 400
+    item_id = (request.form.get("item_id") or "").strip()
+    if item_id and not store.ID_RE.match(item_id):
+        item_id = ""
+    model = ""
+    try:
+        from bot.main import load_config
+        model = (load_config().get("settings") or {}).get("freistell_modell") or ""
+    except Exception:
+        pass
+    fotojob.start(job_id, paths, (request.form.get("name") or "").strip()[:80], item_id, model)
+    return jsonify({"job": job_id, "count": len(paths)})
+
+
+@bp.route("/api/fotos/<job_id>")
+def api_fotos_status(job_id):
+    from zentrale import fotojob
+    job = fotojob.status(job_id)
+    return (jsonify(job), 200) if job else (jsonify({"error": "unbekannt"}), 404)

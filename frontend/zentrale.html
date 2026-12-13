@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vinted Zentrale</title>
+<link rel="icon" href="/static/app.ico">
+<style>
+/* VOICE: plain working tool, calm and quick
+   IDEA: a shop's stock book with one row per item
+   PICTURE: the stock table with item photos and platform badges
+   COLOUR and TYPE: white or near black, ink, denim blue accent; Inter
+   LAYOUT: stats, to-dos, table; item page with two platform cards */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#121416);--card:light-dark(#fff,#1c1f22);--ink:light-dark(#1b1d1f,#eceae6);--mute:light-dark(#66696d,#9da1a6);--line:light-dark(#e1ded8,#2e3236);--soft:light-dark(#faf9f6,#181b1e);--acc:light-dark(#2d5b88,#79a8d8);--accInk:light-dark(#fff,#0d1a26);--ok:light-dark(#2e7d4f,#6fcf97);--okBg:light-dark(#e3f3e9,#173326);--warn:light-dark(#b8342a,#ff8a80);--warnBg:light-dark(#fdecea,#3a1d1b);--gold:light-dark(#946c00,#f2c94c);--goldBg:light-dark(#fbf1d6,#3a3016)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);overflow-x:clip}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:12px max(3vw,14px);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:19px;margin:0 12px 0 0}
+main{max-width:1200px;margin:0 auto;padding:18px max(3vw,14px)}
+button{font:inherit;min-height:38px;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{filter:brightness(.96)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+button.red{background:var(--warn);color:#fff;border-color:var(--warn)}
+button.small{min-height:32px;padding:4px 10px;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.stat b{display:block;font-size:22px;white-space:nowrap}
+.stat span{color:var(--mute);font-size:13px}
+.todo{background:var(--warnBg);border:1px solid var(--warn);border-radius:10px;padding:12px 16px;margin-bottom:14px}
+.todo h3{margin:0 0 8px;color:var(--warn);font-size:15px}
+.todo div{display:flex;gap:10px;align-items:center;padding:4px 0;flex-wrap:wrap}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:12px;color:var(--mute);font-weight:600;background:var(--soft)}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--soft)}
+.thumb{width:46px;height:60px;object-fit:cover;border-radius:5px;background:var(--line);display:block}
+.price{white-space:nowrap}
+.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;margin:1px 2px;border:1px solid transparent;white-space:nowrap}
+.b-off{color:var(--mute);border-color:var(--line)}
+.b-on{background:var(--okBg);color:var(--ok)}
+.b-old{background:var(--warnBg);color:var(--warn);font-weight:600}
+.b-del{color:var(--mute);text-decoration:line-through;border-color:var(--line)}
+.b-sold{background:var(--goldBg);color:var(--gold);font-weight:600}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:3px}
+input[type=checkbox]{min-height:0;width:20px;height:20px;padding:0}
+input,select{font:inherit;font-size:16px;min-height:38px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink)}
+.prices{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.prices input{width:110px}
+.plats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px}
+.plat{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--soft)}
+.plat h3{margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;font-size:16px;gap:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:10px;margin:4px 0 10px;font:13px/1.5 ui-monospace,Consolas,monospace}
+.copyrow{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mute)}
+.hint{font-size:13px;color:var(--mute)}
+.flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.right{margin-left:auto}
+a{color:var(--acc)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.show{opacity:1}
+.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px;z-index:8}
+.modal>div{background:var(--card);border-radius:12px;padding:18px;max-width:380px;width:100%}
+.stat.link{cursor:pointer;transition:border-color .15s}.stat.link:hover{border-color:var(--acc)}
+.stat.link span::after{content:' ›'}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 8.5em;gap:10px;align-items:center;font-size:14px}
+.bar .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .trk{height:14px;background:var(--soft);border-radius:4px;position:relative}
+.bar .fill{height:100%;background:var(--acc);border-radius:0 4px 4px 0;min-width:2px}
+.bar .fill.neg{background:var(--warn)}
+.bar .val{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;min-width:5.5em}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+h2.sec{font-size:17px;margin:0 0 4px}
+.gal{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.gal figure{margin:0;flex:none;scroll-snap-align:start;display:flex;flex-direction:column;gap:6px;align-items:center}
+.gal img{height:190px;width:auto;border-radius:8px;background:var(--line);display:block}
+.center{padding:60px 0;text-align:center;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,7em) minmax(0,1fr) 7.5em;font-size:13px}.hide-s{display:none}th,td{padding:8px 6px}.thumb{width:38px;height:50px}}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .axis{fill:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}
+.chart .s1{--c:light-dark(#257de0,#338ced)}.chart .s2{--c:light-dark(#f47230,#e76624)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin:2px 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.tip{position:fixed;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;box-shadow:0 4px 14px #0002;z-index:9;display:none;white-space:nowrap}
+.stat.hero b{font-size:28px}
+.goal{height:10px;background:var(--soft);border-radius:5px;overflow:hidden;margin-top:6px}.goal span{display:block;height:100%;background:var(--ok)}
+.chatbtn{position:fixed;right:20px;bottom:20px;z-index:7;border-radius:24px;padding:10px 18px;background:var(--acc);color:var(--accInk);border:0;box-shadow:0 4px 16px #0003;font-weight:600}
+.chat{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);background:var(--card);border-left:1px solid var(--line);z-index:8;display:none;flex-direction:column;box-shadow:-6px 0 24px #0002}
+.chat.open{display:flex}
+.chat header{padding:12px 14px}
+.chat .log{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.chat .m{padding:9px 12px;border-radius:10px;max-width:92%;white-space:pre-wrap;line-height:1.4;font-size:14px}
+.chat .m.u{align-self:flex-end;background:var(--acc);color:var(--accInk)}
+.chat .m.a{align-self:flex-start;background:var(--soft);border:1px solid var(--line)}
+.chat form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+.chat textarea{flex:1;font:inherit;resize:none;height:64px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.funde{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.fund{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.fund.neu{border-color:var(--acc)}
+.fund img{width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--line);display:block}
+.fund .txt{padding:10px 12px;white-space:pre-wrap;font-size:13px;line-height:1.45;flex:1}
+.fund .act{display:flex;gap:6px;padding:0 12px 12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>Listing-Zentrale</h1>
+  <button onclick="go('list')">Übersicht</button>
+  <button onclick="go('funde')">Funde <span id="fundBadge" class="badge b-on" style="display:none"></span></button>
+  <button onclick="go('fotos')">Fotos</button>
+  <button onclick="go('stats')">Statistik</button>
+  <button class="pri" onclick="go('edit')">+ Neuer Artikel</button>
+  <a class="right" href="/">Bot-Dashboard ›</a>
+</header>
+<main id="app"><p class="center">Lädt …</p></main>
+<div class="toast" id="toast"></div>
+<div id="modal"></div>
+<div class="tip" id="tip"></div>
+<script>
+// Local replacement for the claude.ai artifact runtime: same API, data from /api/zentrale.
+(() => {
+  let cache = null, ver = null;
+  const subs = {items: [], settings: []};
+  async function load(){
+    const r = await fetch('/api/zentrale/data', {cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    cache = await r.json(); ver = cache.version; emit();
+  }
+  function emit(){
+    if (!cache) return;
+    const docs = cache.items.map(d => ({id: d.id, data: () => d.data}));
+    subs.items.forEach(([ok]) => ok({docs}));
+    const s = cache.meta && cache.meta.settings;
+    subs.settings.forEach(([ok]) => ok({exists: !!s, data: () => s || {}}));
+  }
+  async function poll(){
+    try { const r = await fetch('/api/zentrale/version', {cache:'no-store'}); const v = (await r.json()).version; if (v !== ver) await load(); } catch(e){}
+    setTimeout(poll, 4000);
+  }
+  async function send(method, path, body){
+    const r = await fetch('/api/zentrale/doc/'+path, {method, headers:{'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined});
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    await load();
+  }
+  const DBX = {
+    doc: path => ({
+      set: data => send('PUT', path, data),
+      delete: () => send('DELETE', path),
+      onSnapshot: (ok, no) => { subs.settings.push([ok, no]); if (cache) emit(); }
+    }),
+    collection: () => ({ onSnapshot: (ok, no) => { subs.items.push([ok, no]); load().then(poll, e => no && no(e)); } })
+  };
+  const DLX = { save: async ({filename, data}) => { const u = URL.createObjectURL(data); const a = document.createElement('a'); a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); } };
+  window.claude = { use: async name => name === 'db' ? DBX : name === 'downloads' ? DLX : Promise.reject(new Error('unsupported')) };
+  window.showTip = (e, html) => { const t = document.getElementById('tip'); t.innerHTML = html; t.style.display = 'block';
+    const x = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8); t.style.left = x+'px'; t.style.top = (e.clientY - t.offsetHeight - 12)+'px'; };
+  window.hideTip = () => { document.getElementById('tip').style.display = 'none'; };
+})();
+</script>
+<script>
+{
+const PL = {
+  vinted: {name:'Vinted',      vb:false, fee:0, url:'https://www.vinted.de/items/new', max:100},
+  ka:   {name:'Kleinanzeigen', vb:true,  fee:0, url:'https://www.kleinanzeigen.de/p-anzeige-aufgeben.html', max:65},
+  ebay: {name:'eBay',          vb:false, fee:0, url:'https://www.ebay.de/sl/sell', max:80},
+  depop: {name:'Depop',        vb:false, fee:0, url:'https://www.depop.com/products/create/', max:100}
+};
+const PKEYS = Object.keys(PL);
+const pad = n => String(n).padStart(2,'0');
+const today = () => { const d = new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); };
+const days = s => { if (!s) return null; const [y,m,d] = s.split('-').map(Number); const t = new Date(); return Math.round((new Date(t.getFullYear(),t.getMonth(),t.getDate()) - new Date(y,m-1,d)) / 864e5); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDate = d => d ? String(d).split('-').reverse().join('.') : '';
+const num = v => { const n = parseFloat(String(v ?? '').replace(',','.')); return isNaN(n) ? 0 : n; };
+const eur = n => num(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+const safeImg = s => (typeof s === 'string' && (/^thumbs\/[a-z0-9_-]+\.jpg$/.test(s) || s.startsWith('data:image/jpeg;base64,'))) ? s : '';
+const safePics = it => (Array.isArray(it.pics) ? it.pics : []).filter(p => typeof p === 'string' && /^fotos\/[a-z0-9_-]+\/[a-z0-9_-]+\.jpg$/.test(p));
+const safeUrl = s => (typeof s === 'string' && s.startsWith('https://')) ? s : '';
+
+let DL = null;
+let DB = null, items = [], settings = {reuploadDays:7}, loaded = false;
+let view = 'list', filter = 'aktiv', current = null;
+
+// ---------- size ----------
+const TOPS = ['Sweatshirt','Knit','Jacket'];
+const isTop = it => TOPS.includes(it.type);
+function autoW(it){ const w = num(it.waist); return w ? Math.round(w*2/2.54) : 0; }
+function autoL(it){ const i = num(it.inseam); return i ? Math.round(i/2.54) : 0; }
+function autoLetter(it){
+  const w = num(it.waist); if (!w) return '';
+  const steps = isTop(it) ? [[40,'XS'],[46,'S'],[52,'M'],[58,'L'],[64,'XL']] : [[34,'XS'],[37,'S'],[41,'M'],[45,'L'],[49,'XL']];
+  for (const [max,l] of steps) if (w <= max) return l;
+  return 'XXL';
+}
+function autoSize(it){ if (isTop(it)) return ''; const W = autoW(it), L = autoL(it); return W ? 'W'+W+(L ? ' L'+L : '') : ''; }
+const letterOf = it => it.letter || autoLetter(it);
+const sizeShort = it => String(it.size || autoSize(it) || letterOf(it) || '').replace(/\s*\(.*?\)/g,'').trim();
+function sizeLine(it){
+  const s = it.size || (autoSize(it) ? autoSize(it)+' (measured)' : '');
+  const l = letterOf(it);
+  return s ? s + (l && !s.startsWith(l+' ') && s !== l ? ' – size '+l : '') : (l ? 'Size '+l+' (measured)' : '');
+}
+// ---------- text ----------
+function body(it, pk){
+  const name = `${it.brand||''} ${it.model||''}`.replace(/\s+/g,' ').trim();
+  const kind = (it.type||'Jeans') === 'Jeans' ? `${it.fit ? it.fit+' ' : ''}Jeans` : `${it.fit ? it.fit+' ' : ''}${it.type}`;
+  const m = [];
+  if (it.len)   m.push(`Length ${it.len}`);
+  if (it.waist) m.push(`${isTop(it) ? 'Width at hem' : 'Waist flat'} ${it.waist}`);
+  if (it.arm)   m.push(`Sleeve ${it.arm}`);
+  if (it.thigh) m.push(`Thigh ${it.thigh}`);
+  if (it.leg)   m.push(`Leg opening ${it.leg}`);
+  if (it.inseam) m.push(`Inseam ${it.inseam}`);
+  if (pk === 'vinted') {
+    // Vinted keeps emojis (user wants them there); other platforms stay plain text
+    const ico = it.type === 'Jacket' ? '🧥' : isTop(it) ? '👕' : '👖';
+    const V = [`${ico} ${name} – ${kind}${it.wash ? ' (wash '+it.wash+')' : ''}`, '',
+      `📏 Size: ${sizeLine(it)}`, `🎨 Colour: ${it.colour||''}`,
+      `🧼 Condition: ${it.cond||''}${it.condNote ? ', '+it.condNote : ''} – all flaws can be seen in the photos`];
+    if (m.length) V.push('📐 Measurements: ' + m.join(' / ') + ' cm');
+    if (it.extra) V.push('ℹ️ ' + it.extra);
+    if (it.orig) V.push('💯 100% Original');
+    V.push('', '📦 Ships within 2 working days · 💬 Fast replies, offers welcome via DM');
+    const tags = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#'+t).slice(0,10);
+    if (tags.length) V.push('', tags.join(' '));
+    return V.join('\n');
+  }
+  // plain text on the other platforms: emojis broke on eBay
+  const P = [pk === 'depop' ? title(it,'depop') : `${name} – ${kind}${it.wash ? ' (wash '+it.wash+')' : ''}`, '',
+    `Size: ${sizeLine(it)}`, `Colour: ${it.colour||''}`,
+    `Condition: ${it.cond||''}${it.condNote ? ', '+it.condNote : ''} – all flaws can be seen in the photos`];
+  if (m.length) P.push('Measurements: ' + m.join(' / ') + ' cm');
+  if (it.extra) P.push(it.extra);
+  if (it.orig && pk !== 'ka') P.push('100% Original');
+  P.push('');
+  if (pk === 'vinted') {
+    P.push('Ships within 2 working days. Fast replies, offers welcome via DM.');
+    const tags = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#'+t).slice(0,10);
+    if (tags.length) { P.push(''); P.push(tags.join(' ')); }
+  } else if (pk === 'depop') {
+    P.push('Ships within 2 working days. Fast replies, offers welcome via DM.');
+    const own = String(it.tags || '').trim().split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#'+t);
+    const tags = [...new Set(['#pashastyle', '#2000s', ...own])].slice(0,5);
+    P.push(''); P.push(tags.join(' '));
+  } else if (pk === 'ebay') {
+    P.push('Ships within 2 working days. Fast replies, offers welcome.', 'Private sale, no returns.');
+  } else {
+    P.push('Shipping within 2 working days (Sicher bezahlen). Fast replies, offers welcome.');
+  }
+  return P.join('\n');
+}
+function title(it, pk){
+  const t = it.titles && it.titles[pk];
+  if (t) return String(t);
+  if (pk === 'vinted' || pk === 'depop') return [`Vintage Y2K ${it.brand||''} ${it.model||''} ${it.type||'Jeans'}`.replace(/\s+/g,' ').trim(), it.fit, it.colourShort, sizeShort(it)].filter(Boolean).join(' | ');
+  const parts = [it.brand, it.model, it.type, it.gender, sizeShort(it), it.fit, it.colourDe, 'Y2K', 'Vintage'].filter(Boolean);
+  let out = '';
+  for (const p of parts) { const n = (out ? out+' ' : '') + p; if (n.length <= PL[pk].max) out = n; }
+  return out;
+}
+function ebaySpecs(it){
+  const sz = String(it.size||''), fit = String(it.fit||'').toLowerCase(), cd = String(it.colourDe||'').toLowerCase(), ce = String(it.colour||'').toLowerCase();
+  const W = +(sz.match(/W\s?(\d{2})/)||sz.match(/USA\s?(\d{2})/)||[])[1] || autoW(it);
+  const L = +(sz.match(/L\s?(\d{2})/)||[])[1] || autoL(it);
+  const farbe = cd.includes('blau') || cd.includes('navy') ? 'Blau' : cd.includes('grau') ? 'Grau' : cd.includes('schwarz') ? 'Schwarz' : cd.includes('weiß') || cd.includes('weiss') ? 'Weiß' : cd.includes('braun') ? 'Braun' : cd.includes('rosa') || cd.includes('pink') ? 'Rosa' : (it.colourDe||'');
+  const abt = it.gender === 'Damen' ? 'Damen' : it.gender === 'Unisex' ? 'Unisex-Erwachsene' : 'Herren';
+  const thema = 'Vintage, Y2K';
+  if ((it.type||'Jeans') === 'Jeans') {
+    const stil = fit.includes('carrot') ? 'Karotte' : fit.includes('boyfriend') ? 'Boyfriend' : fit.includes('baggy') ? 'Baggy' : fit.includes('straight') ? 'Gerades Bein' : fit.includes('boot') ? 'Bootcut' : fit.includes('slim') ? 'Slim' : (it.fit||'');
+    const pass = fit.includes('slim') ? 'Slim' : (fit.includes('baggy') || fit.includes('boyfriend') || fit.includes('relaxed')) ? 'Relaxed' : 'Regular';
+    const wasch = ce.includes('dark') ? 'Dunkle Waschung' : ce.includes('light') ? 'Helle Waschung' : ce.includes('grey') || ce.includes('gray') ? 'Grau' : 'Mittlere Waschung';
+    const r = [['Marke', it.brand], ['Größe', W || ''], ['Abteilung', abt], ['Farbe', farbe], ['Stil', stil],
+      ['Schrittlänge', L ? `${L} in` : (it.inseam ? `${it.inseam} cm` : '')], ['Produktart', 'Jeans'], ['Taillenumfang', W ? `${W} in` : ''],
+      ['Passform', pass], ['Modell', it.model], ['Waschung', wasch], ['Material', 'Denim'], ['Thema', thema]];
+    if (fit.includes('low')) r.push(['Leibhöhe', 'Niedrig']);
+    return r.filter(x => x[1]);
+  }
+  const art = {Knit: fit.includes('zip') ? 'Strickjacke' : 'Pullover', Sweatshirt:'Sweatshirt', Jacket:'Jacke', 'Track Pants':'Jogginghose', Trousers:'Hose', Shorts:'Shorts'}[it.type] || it.type;
+  const r = [['Marke', it.brand], ['Größe', letterOf(it) || sz.replace(/\s*\(.*?\)/g,'')], ['Abteilung', abt], ['Farbe', farbe], ['Produktart', art]];
+  if (fit.includes('v-neck')) r.push(['Ausschnitt', 'V-Ausschnitt']);
+  if (fit.includes('crew')) r.push(['Ausschnitt', 'Rundhals']);
+  if (fit.includes('bomber')) r.push(['Stil', 'Bomberjacke']);
+  if (fit.includes('zip')) r.push(['Verschluss', 'Reißverschluss']);
+  if (/merino/i.test(it.model+' '+it.extra)) r.push(['Material', 'Merinowolle']);
+  if (isTop(it)) r.push(['Ärmellänge', 'Langarm']);
+  r.push(['Thema', thema]);
+  return r.filter(x => x[1]);
+}
+function depopSpecs(it){
+  const fit = String(it.fit||'').toLowerCase(), cd = String(it.colourDe||'').toLowerCase(), cond = String(it.cond||'').toLowerCase();
+  const dep = it.gender === 'Damen' ? 'Womenswear' : 'Menswear';
+  const t = it.type || 'Jeans';
+  const cat = {Jeans:'Bottoms > Jeans', 'Track Pants':'Bottoms > Sweatpants', Trousers:'Bottoms > Trousers', Shorts:'Bottoms > Shorts',
+    Sweatshirt:'Tops > Sweatshirts', Knit: fit.includes('zip') ? 'Tops > Cardigans' : 'Tops > Jumpers', Jacket:'Coats & Jackets > Jackets'}[t] || t;
+  const colour = cd.includes('navy') ? 'Navy' : cd.includes('blau') ? 'Blue' : cd.includes('grau') ? 'Grey' : cd.includes('schwarz') ? 'Black' : (cd.includes('weiß') || cd.includes('weiss')) ? 'White' : cd.includes('braun') ? 'Brown' : (cd.includes('rosa') || cd.includes('pink')) ? 'Pink' : (it.colourShort||'');
+  const zust = cond.includes('new') && !cond.includes('like') ? 'Brand new' : cond.includes('like') ? 'Like new' : cond.includes('very') || cond.includes('excellent') ? 'Used - Excellent' : cond.includes('fair') ? 'Used - Fair' : 'Used - Good';
+  const r = [['Kategorie', dep+' > '+cat], ['Brand', it.brand], ['Size', isTop(it) ? letterOf(it) : sizeShort(it)], ['Condition', zust], ['Colour', colour],
+    ['Style', isTop(it) ? 'Y2K, Vintage, Streetwear' : 'Y2K, Vintage, Streetwear'], ['Source', 'Vintage'], ['Age', '00s']];
+  if (/merino/i.test((it.model||'')+' '+(it.extra||''))) r.push(['Material', 'Merino']);
+  else if (t === 'Jeans') r.push(['Material', 'Denim']);
+  return r.filter(x => x[1]);
+}
+window.copyText = (btn, t) => { const done = () => { const o = btn.textContent; btn.textContent = '✓'; setTimeout(() => btn.textContent = o, 1000); };
+  try { navigator.clipboard.writeText(t).then(done, () => {}); } catch(e){} };
+function category(it, pk){
+  const w = it.gender === 'Damen';
+  if (isTop(it)) {
+    const de = {Sweatshirt:'Pullover & Sweatshirts', Knit:'Pullover & Strick', Jacket:'Jacken'}[it.type];
+    if (pk === 'vinted') return `${w?'Damen':'Herren'} > Kleidung > ${it.type==='Jacket'?'Jacken':'Pullover & Sweater'} · Größe, Zustand und Farbe auswählen`;
+    if (pk === 'depop') return `${w?'Womenswear':'Menswear'} > ${it.type==='Jacket'?'Coats & Jackets':it.type==='Sweatshirt'?'Sweatshirts':'Jumpers & Cardigans'} · kein Titelfeld, die erste Zeile der Beschreibung ist der Titel · Size, Condition, Colour, Brand auswählen`;
+    if (pk === 'ebay') return `${w?'Damen > Damenmode':'Herren > Herrenmode'} > ${de} · Zustand: Gebraucht · Marke, Größe, Farbe ausfüllen`;
+    return `Mode & Beauty > ${w?'Damenbekleidung':'Herrenbekleidung'} (Art: ${it.type==='Jacket'?'Jacken & Mäntel':'Pullover'}) · Versand möglich · Sicher bezahlen an`;
+  }
+  if (pk === 'vinted') return `${w?'Damen':'Herren'} > Kleidung > ${(it.type||'Jeans')==='Jeans'?'Jeans':'Hosen'} · Größe, Zustand und Farbe auswählen`;
+  if (pk === 'depop') return `${w?'Womenswear':'Menswear'} > Bottoms > ${(it.type||'Jeans')==='Jeans'?'Jeans':'Trousers'} · kein Titelfeld, die erste Zeile der Beschreibung ist der Titel · Size, Condition, Colour, Brand auswählen`;
+  if (pk === 'ebay') return `${w?'Damen > Damenmode':'Herren > Herrenmode'} > ${(it.type||'Jeans')==='Jeans'?'Jeans':'Hosen'} · Zustand: Gebraucht · Marke, Größe, Farbe, Passform ausfüllen`;
+  return `Mode & Beauty > ${w?'Damenbekleidung':'Herrenbekleidung'} (Art: Hosen) · Versand möglich · Sicher bezahlen an`;
+}
+function platPrice(it, pk){ if (pk === 'depop') return num(it.priceDepop ?? Math.round(num(it.priceEbay)*1.15)); if (pk === 'vinted') return num(it.priceVinted ?? it.priceEbay); return pk === 'ka' ? num(it.priceKa ?? num(it.priceEbay)+3) : num(it.priceEbay); }
+
+// ---------- logic ----------
+function plat(it, k){ return (it.platforms && it.platforms[k]) || {status:'off',since:'',link:'',reuploads:0}; }
+function platBadge(it, k){
+  const p = plat(it,k), n = PL[k].name;
+  if (it.sold && it.sold.platform === k) return `<span class="badge b-sold">${n} ✓ verkauft</span>`;
+  if (p.status === 'online') {
+    const d = days(p.since);
+    if (it.sold) return `<span class="badge b-old">${n} → löschen</span>`;
+    if (d !== null && d >= settings.reuploadDays) return `<span class="badge b-old">${n} ${d} T → Reupload</span>`;
+    return `<span class="badge b-on">${n} ${d ?? 0} T</span>`;
+  }
+  if (p.status === 'deleted') return `<span class="badge b-del">${n}</span>`;
+  return `<span class="badge b-off">${n}</span>`;
+}
+const needsReupload = it => !it.sold && activePl().some(k => plat(it,k).status === 'online' && days(plat(it,k).since) >= settings.reuploadDays);
+function todos(){ const t = []; items.forEach(it => { if (it.sold) PKEYS.forEach(k => { if (k !== it.sold.platform && plat(it,k).status === 'online') t.push({it,k}); }); }); return t; }
+function profit(it){ if (!it.sold) return 0; const fee = PL[it.sold.platform]?.fee || 0; return num(it.sold.price)*(1-fee) - num(it.ek); }
+const byId = id => items.find(i => i.id === id);
+
+// ---------- save ----------
+async function put(it){
+  if (!DB) { toast('Nicht verbunden, nichts gespeichert'); return false; }
+  const {id, ...data} = it;
+  try { await DB.doc('items/'+id).set(JSON.parse(JSON.stringify(data))); return true; }
+  catch(e){ const msg = String(e && e.message || e);
+    toast(/permission|denied|forbidden|not allowed|403/i.test(msg) ? 'Nicht gespeichert: Du hast nur Lese-Rechte. Der Besitzer muss dich als Bearbeiter hinzufügen.' : 'Speichern fehlgeschlagen: '+msg, 6000);
+    return false; }
+}
+async function change(id, fn){ const old = byId(id), it = structuredClone(old); if (!it) return; fn(it); const i = items.findIndex(x => x.id === id); items[i] = it; render(); if (!(await put(it))) { items[i] = old; render(); } }
+
+// ---------- views ----------
+let funde = [], fundeOn = true, fundeAlle = false;
+async function loadFunde(){
+  try { const r = await fetch('/api/funde', {cache:'no-store'}); const j = await r.json(); funde = j.funde || []; fundeOn = j.enabled; } catch(e){ return; }
+  const n = funde.filter(f => f.status === 'neu').length, b = document.getElementById('fundBadge');
+  if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
+  if (view === 'funde' && !(document.activeElement && document.activeElement.tagName === 'INPUT')) render();
+}
+setInterval(loadFunde, 15000); setTimeout(loadFunde, 300);
+// ---- Fotos: upload -> concrete floor + AI texts -> Zentrale item (runs on this PC)
+let fotoJob = null, fotoState = null, fotoFiles = [];
+function fotosView(){
+  const open = items.filter(i => !i.sold && !(i.pics && i.pics.length));
+  let h = `<h2 class="sec">Fotos bearbeiten</h2>
+  <p class="hint">Fotos in der Reihenfolge wählen, wie sie ins Inserat sollen (oder eine ZIP). Den Zettel mit den Maßen einfach mit reinlegen: die KI liest ihn und lässt ihn aus den Bildern weg.</p>
+  <div class="panel" style="max-width:640px">
+    <label>Fotos oder ZIP<br><input type="file" id="fotoIn" multiple accept="image/*,.heic,.zip" onchange="fotoPick(this)"></label>
+    <p class="hint" id="fotoCount">${fotoFiles.length ? fotoFiles.length + ' Datei(en) gewählt' : ''}</p>
+    <label>Name (z. B. Diesel Zavor)<br><input id="fotoName" placeholder="Marke Modell"></label>
+    <label>Oder zu vorhandenem Artikel ohne Fotos<br><select id="fotoItem"><option value="">– neuer Artikel –</option>
+      ${open.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('')}</select></label>
+    <div style="margin-top:10px"><button class="pri" onclick="fotoStart(this)" ${fotoState && fotoState.state !== 'fertig' && fotoState.state !== 'fehler' ? 'disabled' : ''}>Bearbeiten starten</button></div>
+  </div>`;
+  if (fotoState) {
+    const st = fotoState;
+    h += `<div class="panel" style="max-width:640px"><b>${st.state === 'fertig' ? '✅' : st.state === 'fehler' ? '❌' : '⏳'} ${esc(st.text || '')}</b>`;
+    if (st.hinweise && st.hinweise.length) h += '<ul>' + st.hinweise.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>';
+    if (st.state === 'fertig') h += `<div class="flex" style="flex-wrap:wrap;gap:6px;margin:8px 0">${(st.pics||[]).map(p => `<img src="/zentrale/${esc(p)}" style="width:110px;border-radius:6px">`).join('')}</div>
+      <button class="pri" onclick="go('item','${esc(st.item_id)}')">Zum Artikel (Texte kopieren)</button> <a href="/zentrale/zip/${esc(st.item_id)}">ZIP laden</a>`;
+    h += '</div>';
+  }
+  return h;
+}
+window.fotoPick = el => { fotoFiles = [...el.files]; document.getElementById('fotoCount').textContent = fotoFiles.length + ' Datei(en) gewählt'; };
+window.fotoStart = async btn => {
+  if (!fotoFiles.length) { toast('Erst Fotos wählen'); return; }
+  const fd = new FormData();
+  fotoFiles.forEach(f => fd.append('fotos', f));
+  fd.append('name', document.getElementById('fotoName').value);
+  fd.append('item_id', document.getElementById('fotoItem').value);
+  btn.disabled = true; btn.textContent = 'Lade hoch …';
+  const r = await fetch('/api/fotos', {method:'POST', body: fd}); const j = await r.json();
+  if (!r.ok) { toast(j.error || 'Fehler', 5000); btn.disabled = false; btn.textContent = 'Bearbeiten starten'; return; }
+  fotoJob = j.job; fotoFiles = []; fotoState = {state:'wartet', text:'Startet …'}; render(); fotoPoll();
+};
+async function fotoPoll(){
+  if (!fotoJob) return;
+  const r = await fetch('/api/fotos/' + fotoJob); if (!r.ok) return;
+  fotoState = await r.json();
+  if (fotoState.state === 'fertig' || fotoState.state === 'fehler') fotoJob = null; else setTimeout(fotoPoll, 3000);
+  if (view === 'fotos') render();
+}
+function fundeView(){
+  if (!fundeOn) return '<p class="center">Funde-Tab ist aus. In config.json unter settings "funde_in_app": true setzen und den Bot neu starten.</p>';
+  const list = funde.filter(f => fundeAlle || f.status !== 'ausgeblendet');
+  let h = `<div class="flex" style="margin-bottom:12px"><h2 class="sec" style="margin:0">Funde vom Bot</h2><span class="hint">${list.length} Angebote, neueste zuerst · aktualisiert sich selbst</span>
+    <label class="right hint"><input type="checkbox" ${fundeAlle?'checked':''} onchange="fundeAlle=this.checked;render()"> ausgeblendete zeigen</label>
+    <button class="small" onclick="fundeAlleGesehen()">Alle als gesehen</button></div>`;
+  if (!list.length) return h + '<p class="center">Noch keine Funde. Sobald der Bot etwas findet, erscheint es hier (wie in Telegram).</p>';
+  return h + '<div class="funde">' + list.map(f => {
+    const url = safeUrl(f.url), img = safeUrl(f.image), text = String(f.text || f.title || '').replace(f.url || '#', '').trim();
+    const when = f.seen ? new Date(f.seen*1000).toLocaleString('de-DE', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
+    return `<div class="fund ${f.status === 'neu' ? 'neu' : ''}">${img ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(img)}" loading="lazy" alt=""></a>` : ''}
+      <div class="txt"><span class="hint">${esc(when)}</span>\n${esc(text)}</div>
+      <div class="act">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" onclick="fundStatus('${esc(f.id)}','gesehen')"><button class="small pri">Auf Vinted öffnen</button></a>` : ''}
+        ${f.status === 'zentrale' ? '<span class="badge b-on">in Zentrale</span>' : `<button class="small" onclick="fundZentrale('${esc(f.id)}',this)">📥 In Zentrale</button>`}
+        ${f.status === 'ausgeblendet' ? `<button class="small" onclick="fundStatus('${esc(f.id)}','gesehen')">Einblenden</button>` : `<button class="small" onclick="fundStatus('${esc(f.id)}','ausgeblendet')">Ausblenden</button>`}</div></div>`;
+  }).join('') + '</div>';
+}
+window.fundStatus = async (id, st) => { await fetch('/api/funde/'+encodeURIComponent(id)+'/status', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status: st})}); loadFunde(); };
+window.fundZentrale = async (id, btn) => { btn.textContent = 'Übernehme …'; const r = await fetch('/api/funde/'+encodeURIComponent(id)+'/zentrale', {method:'POST'}); const j = await r.json(); toast(j.message || 'Fehler', 5000); loadFunde(); };
+window.fundeAlleGesehen = async () => { for (const f of funde.filter(f => f.status === 'neu')) await fetch('/api/funde/'+encodeURIComponent(f.id)+'/status', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status:'gesehen'})}); loadFunde(); };
+window.go = (v, id) => { view = v; current = id ?? null; render(); window.scrollTo(0,0); };
+function render(){
+  const app = document.getElementById('app');
+  if (!loaded) return;
+  if (view === 'item') app.innerHTML = itemView(byId(current));
+  else if (view === 'stats') app.innerHTML = statsView();
+  else if (view === 'funde') app.innerHTML = fundeView();
+  else if (view === 'fotos') app.innerHTML = fotosView();
+  else if (view === 'edit') { app.innerHTML = editView(current ? byId(current) : null); sizePreview(); }
+  else app.innerHTML = listView();
+}
+function listView(){
+  const active = items.filter(i => !i.sold), sold = items.filter(i => i.sold);
+  const online = active.reduce((s,i) => s + activePl().filter(k => plat(i,k).status === 'online').length, 0);
+  const re = items.filter(needsReupload);
+  const umsatz = sold.reduce((s,i) => s + num(i.sold.price), 0), prof = sold.reduce((s,i) => s + profit(i), 0);
+  const td = todos();
+  const act = activePl();
+  const missing = active.reduce((n,i) => n + act.filter(k => plat(i,k).status !== 'online').length, 0);
+  let h = '';
+  if (td.length) h += `<div class="todo"><h3>Verkauft – hier jetzt löschen:</h3>` + td.map(({it,k}) => {
+    const u = safeUrl(plat(it,k).link);
+    return `<div><b>${esc(it.name)}</b> auf <b>${PL[k].name}</b> ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Anzeige öffnen</a>` : '<span class="hint">(kein Link gespeichert)</span>'}
+      <button class="small red" onclick="setStatus('${esc(it.id)}','${k}','deleted')">Erledigt, gelöscht</button></div>`; }).join('') + `</div>`;
+  h += `<div class="stats">
+    <div class="stat link" onclick="setFilter('aktiv')"><b>${active.length}</b><span>Artikel aktiv</span></div>
+    <div class="stat link" onclick="setFilter('aktiv')"><b>${online}</b><span>Anzeigen online</span></div>
+    <div class="stat link" onclick="setFilter('hochladen')"><b style="color:${missing ? 'var(--acc)' : 'inherit'}">${missing}</b><span>noch hochzuladen</span></div>
+    <div class="stat link" onclick="setFilter('reupload')"><b style="color:${re.length ? 'var(--warn)' : 'inherit'}">${re.length}</b><span>Reupload fällig</span></div>
+    <div class="stat link" onclick="setFilter('verkauft')"><b>${sold.length}</b><span>verkauft</span></div>
+    <div class="stat link" onclick="go('stats')"><b>${eur(umsatz)}</b><span>Umsatz</span></div>
+    <div class="stat link" onclick="go('stats')"><b>${eur(prof)}</b><span>Profit</span></div></div>`;
+  const tabs = {aktiv:'Aktiv', hochladen:'Noch hochladen', reupload:'Reupload fällig', nicht:'Noch nirgends online', verkauft:'Verkauft', alle:'Alle'};
+  h += `<div class="tabs">` + Object.entries(tabs).map(([k,v]) => `<button class="${filter===k?'on':''}" onclick="setFilter('${k}')">${v}</button>`).join('') + `</div>`;
+  if (filter === 'hochladen') return h + uploadView(active, act) + platToggles();
+  let list = items;
+  if (filter === 'aktiv') list = active;
+  if (filter === 'reupload') list = re;
+  if (filter === 'nicht') list = active.filter(i => activePl().every(k => plat(i,k).status !== 'online'));
+  if (filter === 'verkauft') list = sold;
+  h += `<table><tr><th></th><th>Artikel</th><th class="hide-s">Größe</th><th>Preis</th><th>Plattformen</th></tr>` +
+    (list.length ? list.map(it => { const img = safeImg(it.thumb); return `<tr class="row" onclick="go('item','${esc(it.id)}')">
+      <td>${img ? `<img class="thumb" src="${esc(img)}" alt="">` : '<div class="thumb"></div>'}</td>
+      <td><b>${esc(it.name)}</b><br><span class="hint">${esc(it.brand)} · ${esc(it.gender)}</span></td>
+      <td class="hide-s">${esc(sizeShort(it))}${letterOf(it) ? ' · '+esc(letterOf(it)) : ''}</td>
+      <td class="price">${it.sold ? `<b>${eur(it.sold.price)}</b><br><span class="hint">am ${esc(fmtDate(it.sold.date))}</span>`
+        : (() => { const ap = activePl(), main = ap[0], short = {vinted:'Vinted', ka:'KA', ebay:'eBay', depop:'Depop'};
+            const rest = ap.slice(1).map(k => short[k]+' '+eur(platPrice(it,k)));
+            return `${eur(platPrice(it, main))}<br><span class="hint">${rest.length ? rest.join(' · ')+' · ' : ''}min ${eur(it.min)}</span>`; })()}</td>
+      <td>${PKEYS.filter(k => activePl().includes(k) || (it.sold && it.sold.platform === k)).map(k => platBadge(it,k)).join('')}</td></tr>`; }).join('')
+    : `<tr><td colspan="5" class="hint" style="padding:20px">${items.length ? 'Nichts in dieser Liste.' : 'Noch keine Artikel. Oben auf „+ Neuer Artikel“ klicken.'}</td></tr>`) + `</table>
+    <p class="hint">Grau = nicht online · Grün = online (Tage) · Rot = Reupload fällig oder löschen · Gold = dort verkauft.
+    Reupload nach <input type="number" min="1" value="${num(settings.reuploadDays)||7}" style="width:70px" onchange="setDays(this.value)"> Tagen.</p>` + platToggles();
+  return h;
+}
+function activePl(){ const a = Array.isArray(settings.activePlatforms) ? settings.activePlatforms.filter(k => PL[k]) : PKEYS; return a.length ? a : PKEYS; }
+function platToggles(){
+  const a = activePl();
+  return `<p class="hint flex">Plattformen, die du gerade benutzt: ${['vinted'].map(k => `<label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:14px"><input type="checkbox" ${a.includes(k)?'checked':''} onchange="togglePl('${k}',this.checked)"> ${PL[k].name}</label>`).join('')}</p>`;
+}
+function uploadView(active, act){
+  let h = '<div class="plats">';
+  act.forEach(k => {
+    const todo = active.filter(i => plat(i,k).status !== 'online');
+    h += `<div class="plat"><h3>${PL[k].name} <span class="badge ${todo.length ? 'b-old' : 'b-on'}">${todo.length ? todo.length+' fehlen' : 'alles online ✓'}</span></h3>` +
+      (todo.length ? todo.map(it => { const img = safeImg(it.thumb); return `<div class="flex" style="padding:6px 0;border-top:1px solid var(--line)">
+        ${img ? `<img class="thumb" src="${esc(img)}" alt="" style="width:36px;height:48px">` : ''}
+        <a href="#" onclick="go('item','${esc(it.id)}');return false" style="flex:1"><b>${esc(it.name)}</b></a>
+        <span class="price hint">${eur(platPrice(it,k))}</span>
+        <button class="small pri" onclick="setStatus('${esc(it.id)}','${k}','online')">✓ Ist online</button></div>`; }).join('')
+      : '<p class="hint">Hier ist alles hochgeladen.</p>') + '</div>';
+  });
+  return h + '</div><p class="hint">Artikel antippen = Texte zum Kopieren. „Ist online“ drücken, sobald die Anzeige drin ist.</p>';
+}
+const pct = (a,b) => b ? Math.round(a/b*100)+' %' : '–';
+function bars(rows, fmt){
+  const max = Math.max(...rows.map(r => Math.abs(r.v)), 0) || 1;
+  return '<div class="bars">' + rows.map(r => `<div class="bar" title="${esc(r.l)}: ${esc(fmt(r.v))}${r.t ? ' · '+esc(r.t) : ''}">
+    <span class="lab">${esc(r.l)}</span><span class="trk"><span class="fill${r.v<0?' neg':''}" style="display:block;width:${Math.abs(r.v)/max*100}%"></span></span>
+    <span class="val">${esc(fmt(r.v))}${r.t ? ' <span class="hint">'+esc(r.t)+'</span>' : ''}</span></div>`).join('') + '</div>';
+}
+function group(list, keyFn){ const m = new Map(); list.forEach(i => { const k = keyFn(i); m.set(k, [...(m.get(k)||[]), i]); }); return m; }
+const C1 = 's1', C2 = 's2';
+const isoWeek = s => { const [y,m,d] = String(s).split('-').map(Number); const t = new Date(Date.UTC(y,m-1,d)); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(),0,1)); return t.getUTCFullYear()+'-W'+pad(Math.ceil(((t - y0)/864e5 + 1)/7)); };
+const mondayOf = s => { const [y,m,d] = String(s).split('-').map(Number); const t = new Date(y,m-1,d); t.setDate(t.getDate() - ((t.getDay()+6)%7)); return t; };
+const shortDate = t => pad(t.getDate())+'.'+pad(t.getMonth()+1)+'.';
+function niceMax(v){ if (v <= 0) return 10; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1,2,2.5,5,10]) if (m*p >= v) return m*p; return 10*p; }
+// Cumulative revenue and profit over time: two 2px lines, one y-axis, hover crosshair.
+function cumChart(sold){
+  const byDay = [...group(sold, i => i.sold.date).entries()].sort((a,b) => a[0].localeCompare(b[0]));
+  let u = 0, p = 0;
+  const pts = byDay.map(([d, l]) => { u += l.reduce((s,i)=>s+num(i.sold.price),0); p += l.reduce((s,i)=>s+profit(i),0); return {d, u, p, n:l.length, names:l.map(i=>i.name)}; });
+  const W = 760, H = 260, L = 52, R = 70, T = 12, B = 28;
+  const t0 = new Date(pts[0].d).getTime(), t1 = Math.max(new Date(pts[pts.length-1].d).getTime(), t0 + 864e5*6);
+  const x = d => L + (new Date(d).getTime() - t0) / (t1 - t0) * (W - L - R);
+  const ymax = niceMax(Math.max(...pts.map(q => q.u)) * 1.05), ymin = Math.min(0, ...pts.map(q => q.p));
+  const y = v => T + (ymax - v) / (ymax - ymin) * (H - T - B);
+  const step = pts => pts.map((q,i) => (i ? 'H'+x(q.d).toFixed(1)+'V' : 'M'+x(q.d).toFixed(1)+',')+y(q.v).toFixed(1)).join('');
+  const lineU = step(pts.map(q => ({d:q.d, v:q.u}))), lineP = step(pts.map(q => ({d:q.d, v:q.p})));
+  const ticks = [0, .25, .5, .75, 1].map(f => ymin + f*(ymax-ymin));
+  const days = Math.round((t1 - t0)/864e5), xt = [0, .5, 1].map(f => new Date(t0 + f*(t1-t0)));
+  const last = pts[pts.length-1];
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Umsatz und Gewinn kumuliert">`;
+  s += ticks.map(v => `<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L-8}" y="${y(v)+4}" text-anchor="end">${Math.round(v)} €</text>`).join('');
+  s += xt.map(t => `<text class="axis" x="${L + (t.getTime()-t0)/(t1-t0)*(W-L-R)}" y="${H-8}" text-anchor="middle">${shortDate(t)}</text>`).join('');
+  s += `<path d="${lineU}" class="${C1}" fill="none" stroke="var(--c)" stroke-width="2" stroke-linejoin="round"/>`;
+  s += `<path d="${lineP}" class="${C2}" fill="none" stroke="var(--c)" stroke-width="2" stroke-linejoin="round"/>`;
+  s += pts.map(q => `<circle class="${C1}" cx="${x(q.d)}" cy="${y(q.u)}" r="4" fill="var(--c)" stroke="var(--card)" stroke-width="2"/><circle class="${C2}" cx="${x(q.d)}" cy="${y(q.p)}" r="4" fill="var(--c)" stroke="var(--card)" stroke-width="2"/>`).join('');
+  s += `<text class="axis" x="${W-R+8}" y="${y(last.u)+4}" style="fill:var(--ink)">Umsatz</text><text class="axis" x="${W-R+8}" y="${y(last.p)+4}" style="fill:var(--ink)">Gewinn</text>`;
+  // hit areas: one vertical band per sale day
+  s += pts.map((q,i) => { const a = i ? (x(pts[i-1].d)+x(q.d))/2 : L, b = i < pts.length-1 ? (x(q.d)+x(pts[i+1].d))/2 : W-R;
+    const tip = `<b>${fmtDate(q.d)}</b><br>${q.n} verkauft: ${esc(q.names.join(', '))}<br>Umsatz gesamt ${eur(q.u)}<br>Gewinn gesamt ${eur(q.p)}`;
+    return `<rect x="${a}" y="${T}" width="${Math.max(1,b-a)}" height="${H-T-B}" fill="transparent" onmousemove="showTip(event, this.dataset.t)" onmouseleave="hideTip()" data-t="${esc(tip)}"/>`; }).join('');
+  return s + '</svg>';
+}
+// Revenue and profit per week as paired columns (one y-axis), last 12 weeks with sales.
+function weekChart(sold){
+  const weeks = [...group(sold, i => isoWeek(i.sold.date)).entries()].sort((a,b) => a[0].localeCompare(b[0])).slice(-12);
+  const rows = weeks.map(([k,l]) => ({k, mon: mondayOf(l[0].sold.date), u: l.reduce((s,i)=>s+num(i.sold.price),0), p: l.reduce((s,i)=>s+profit(i),0), n: l.length}));
+  const W = 760, H = 220, L = 52, R = 10, T = 12, B = 28, n = rows.length;
+  const ymax = niceMax(Math.max(...rows.map(r => r.u)) * 1.05), ymin = Math.min(0, ...rows.map(r => r.p));
+  const y = v => T + (ymax - v) / (ymax - ymin) * (H - T - B);
+  const slot = (W - L - R) / n, bw = Math.min(28, slot * .32);
+  const col = (cx, v, cls) => { const top = y(Math.max(v,0)), bot = y(Math.min(v,0)), h = Math.max(1, bot - top), r = Math.min(4, h/2);
+    return v >= 0 ? `<path class="${cls}" fill="var(--c)" d="M${cx},${bot}V${top+r}q0,-${r} ${r},-${r}H${cx+bw-r}q${r},0 ${r},${r}V${bot}Z"/>`
+                  : `<rect class="${cls}" fill="var(--c)" x="${cx}" y="${top}" width="${bw}" height="${h}" rx="2"/>`; };
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Umsatz und Gewinn pro Woche">`;
+  s += [0, .5, 1].map(f => ymin + f*(ymax-ymin)).map(v => `<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L-8}" y="${y(v)+4}" text-anchor="end">${Math.round(v)} €</text>`).join('');
+  s += rows.map((r,i) => { const c = L + i*slot + slot/2;
+    const tip = `<b>Woche ab ${shortDate(r.mon)}</b><br>${r.n} verkauft<br>Umsatz ${eur(r.u)}<br>Gewinn ${eur(r.p)}`;
+    return col(c - bw - 1, r.u, C1) + col(c + 1, r.p, C2) +
+      `<text class="axis" x="${c}" y="${H-8}" text-anchor="middle">${shortDate(r.mon)}</text>` +
+      `<rect x="${L + i*slot}" y="${T}" width="${slot}" height="${H-T-B}" fill="transparent" onmousemove="showTip(event, this.dataset.t)" onmouseleave="hideTip()" data-t="${esc(tip)}"/>`; }).join('');
+  return s + '</svg>';
+}
+const legend = () => `<div class="legend"><span><i style="background:light-dark(#257de0,#338ced)"></i>Umsatz</span><span><i style="background:light-dark(#f47230,#e76624)"></i>Gewinn</span></div>`;
+function statsView(){
+  const sold = items.filter(i => i.sold).sort((a,b) => String(b.sold.date).localeCompare(String(a.sold.date)));
+  const active = items.filter(i => !i.sold);
+  const U = sold.reduce((s,i) => s + num(i.sold.price), 0), P = sold.reduce((s,i) => s + profit(i), 0), E = sold.reduce((s,i) => s + num(i.ek), 0);
+  const lagerWert = active.reduce((s,i) => s + platPrice(i,'vinted'), 0), lagerEk = active.reduce((s,i) => s + num(i.ek), 0);
+  let h = `<div class="stats">
+    <div class="stat"><b>${pct(P,U)}</b><span>Marge (Profit ÷ Umsatz)</span></div>
+    <div class="stat"><b>${pct(P,E)}</b><span>ROI (Profit ÷ EK)</span></div>
+    <div class="stat"><b>${eur(sold.length ? U/sold.length : 0)}</b><span>Ø Verkaufspreis</span></div>
+    <div class="stat"><b>${eur(sold.length ? P/sold.length : 0)}</b><span>Ø Profit pro Teil</span></div>
+    <div class="stat"><b>${eur(lagerWert)}</b><span>Lager: Wert zu Vinted-Preisen (${active.length} Teile)</span></div>
+    <div class="stat"><b>${eur(lagerWert - lagerEk)}</b><span>Lager: möglicher Profit</span></div></div>`;
+  if (!sold.length) return h + '<p class="center">Noch nichts verkauft. Sobald du „Verkauft“ drückst, erscheinen hier Tabellen und Balken.</p>';
+  const dts = sold.filter(i => i.created && i.sold.date).map(i => Math.max(0, Math.round((new Date(i.sold.date) - new Date(i.created))/864e5)));
+  const thisMonth = today().slice(0,7), mSold = sold.filter(i => String(i.sold.date).startsWith(thisMonth));
+  const mP = mSold.reduce((s,i)=>s+profit(i),0), goal = num(settings.monthGoal);
+  h = `<div class="stats">
+    <div class="stat hero"><b>${eur(U)}</b><span>Umsatz gesamt</span></div>
+    <div class="stat hero"><b>${eur(P)}</b><span>Gewinn gesamt</span></div>
+    <div class="stat hero"><b>${sold.length}</b><span>Teile verkauft</span></div>
+    <div class="stat hero"><b>${dts.length ? Math.round(dts.reduce((a,b)=>a+b,0)/dts.length) + ' T' : '–'}</b><span>Ø Tage bis Verkauf</span></div>
+    <div class="stat"><b>${eur(mP)}</b><span>Gewinn diesen Monat (${mSold.length} Stk.)${goal ? ' · Ziel '+eur(goal) : ''}</span>
+      ${goal ? `<div class="goal"><span style="width:${Math.min(100, mP/goal*100)}%"></span></div>` : `<a href="#" onclick="setGoal();return false" class="hint">Monatsziel setzen</a>`}</div>
+  </div>` + h;
+  h += `<div class="panel chart"><h2 class="sec">Umsatz und Gewinn über die Zeit</h2><p class="hint" style="margin-top:0">Aufsummiert seit dem ersten Verkauf, Maus über die Kurve für Details</p>${legend()}${cumChart(sold)}</div>`;
+  h += `<div class="panel chart"><h2 class="sec">Pro Woche</h2><p class="hint" style="margin-top:0">Umsatz und Gewinn je Kalenderwoche (letzte 12 Wochen mit Verkäufen)</p>${legend()}${weekChart(sold)}</div>`;
+  h += `<div class="panel"><h2 class="sec">Profit pro verkauftem Teil</h2><p class="hint" style="margin-top:0">Verkaufspreis minus EK, daneben die Marge</p>` +
+    bars(sold.map(i => ({l:i.name, v:profit(i), t:pct(profit(i), num(i.sold.price))})).sort((a,b) => b.v-a.v), eur) + `</div>`;
+  const months = [...group(sold, i => String(i.sold.date||'').slice(0,7)).entries()].sort((a,b) => a[0].localeCompare(b[0]));
+  const mName = k => { const [y,m] = k.split('-'); return ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'][+m-1]+' '+y; };
+  h += `<div class="plats"><div class="panel"><h2 class="sec">Umsatz pro Monat</h2><p class="hint" style="margin-top:0">Anzahl verkaufter Teile daneben</p>` +
+    bars(months.map(([k,l]) => ({l:mName(k), v:l.reduce((s,i)=>s+num(i.sold.price),0), t:l.length+' Stk.'})), eur) +
+    `<h2 class="sec" style="margin-top:16px">Profit pro Monat</h2>` + bars(months.map(([k,l]) => ({l:mName(k), v:l.reduce((s,i)=>s+profit(i),0)})), eur) + `</div>`;
+  const plats = [...group(sold, i => i.sold.platform).entries()];
+  h += `<div class="panel"><h2 class="sec">Umsatz pro Plattform</h2><p class="hint" style="margin-top:0">Anteil am Gesamtumsatz daneben</p>` +
+    bars(plats.map(([k,l]) => { const u = l.reduce((s,i)=>s+num(i.sold.price),0); return {l:(PL[k]?.name||k)+' ('+l.length+')', v:u, t:pct(u,U)}; }).sort((a,b)=>b.v-a.v), eur);
+  const brands = [...group(sold, i => i.brand || 'Ohne Marke').entries()];
+  h += `<h2 class="sec" style="margin-top:16px">Profit pro Marke</h2>` +
+    bars(brands.map(([k,l]) => { const p = l.reduce((s,i)=>s+profit(i),0); return {l:k+' ('+l.length+')', v:p, t:pct(p,P)}; }).sort((a,b)=>b.v-a.v), eur) + `</div></div>`;
+  h += `<div class="panel"><h2 class="sec">Alle Verkäufe</h2><div class="scroll"><table style="border:0"><tr><th>Artikel</th><th>Plattform</th><th>Datum</th><th class="num">Verkauf</th><th class="num">EK</th><th class="num">Profit</th><th class="num">Marge</th><th class="num">ROI</th></tr>` +
+    sold.map(i => `<tr class="row" onclick="go('item','${esc(i.id)}')"><td>${esc(i.name)}</td><td>${esc(PL[i.sold.platform]?.name||i.sold.platform)}</td><td>${esc(fmtDate(i.sold.date))}</td>
+      <td class="num">${eur(i.sold.price)}</td><td class="num">${eur(i.ek)}</td><td class="num" style="color:${profit(i)<0?'var(--warn)':'inherit'}">${eur(profit(i))}</td>
+      <td class="num">${pct(profit(i), num(i.sold.price))}</td><td class="num">${pct(profit(i), num(i.ek))}</td></tr>`).join('') +
+    `<tr><td><b>Gesamt</b></td><td></td><td></td><td class="num"><b>${eur(U)}</b></td><td class="num"><b>${eur(E)}</b></td><td class="num"><b>${eur(P)}</b></td><td class="num"><b>${pct(P,U)}</b></td><td class="num"><b>${pct(P,E)}</b></td></tr></table></div></div>`;
+  const ab = [...group(active, i => i.brand || 'Ohne Marke').entries()];
+  h += `<div class="panel"><h2 class="sec">Lager nach Marke</h2><p class="hint" style="margin-top:0">Wert zu Vinted-Preisen, Anteil der Teile daneben</p>` +
+    bars(ab.map(([k,l]) => ({l:k+' ('+l.length+')', v:l.reduce((s,i)=>s+platPrice(i,'vinted'),0), t:pct(l.length, active.length)})).sort((a,b)=>b.v-a.v), eur) + `</div>`;
+  return h;
+}
+function galleryHtml(it){
+  const pics = safePics(it);
+  if (!pics.length) return '';
+  return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+    <div class="flex" style="margin-bottom:8px"><b>Bilder (${pics.length})</b><span class="hint">in Upload-Reihenfolge</span><span class="right"></span>
+    ${DL ? `<button class="small pri" onclick="saveZip('${esc(it.id)}',this)">Alle Bilder als ZIP</button>` : '<span class="hint">Speichern geht nur in der Claude-App oder im Browser</span>'}</div>
+    <div class="gal">${pics.map((p,i) => `<figure><img src="${esc(p)}" loading="lazy" alt="Bild ${i+1}">
+      ${DL ? `<button class="small" onclick="savePic('${esc(it.id)}',${i},this)">Bild ${i+1} speichern</button>` : ''}</figure>`).join('')}</div></div>`;
+}
+const fileBase = it => String(it.name || it.id).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'') || 'artikel';
+async function getBlob(p){ const r = await fetch(p); if (!r.ok) throw new Error('Bild nicht gefunden'); return r.blob(); }
+function dlErr(e){ const c = e && e.code; if (c === 'declined') return; toast(c === 'rate_limited' ? 'Kurz warten, dann nochmal' : c === 'host_unavailable' ? 'Hier nicht möglich – im Browser oder am PC öffnen' : 'Speichern ging nicht'); }
+window.savePic = async (id, i, btn) => {
+  const it = byId(id), p = safePics(it)[i]; if (!p || !DL) return;
+  const old = btn.textContent; btn.textContent = 'Lädt …';
+  try { const b = await getBlob(p); await DL.save({filename: fileBase(it)+'_'+String(i+1).padStart(2,'0')+'.jpg', data: b}); } catch(e){ dlErr(e); }
+  btn.textContent = old;
+};
+function loadZipLib(){ return window.JSZip ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+window.saveZip = (id) => { location.href = '/zentrale/zip/' + encodeURIComponent(id); };
+window.saveZipOld = async (id, btn) => {
+  const it = byId(id), pics = safePics(it); if (!pics.length || !DL) return;
+  const old = btn.textContent;
+  try {
+    btn.textContent = 'Packt ZIP … 0/'+pics.length; await loadZipLib();
+    const z = new JSZip(), base = fileBase(it);
+    for (let i = 0; i < pics.length; i++) { z.file(base+'_'+String(i+1).padStart(2,'0')+'.jpg', await getBlob(pics[i])); btn.textContent = 'Packt ZIP … '+(i+1)+'/'+pics.length; }
+    const blob = await z.generateAsync({type:'blob', compression:'STORE'});
+    btn.textContent = 'Speichern …';
+    await DL.save({filename: base+'.zip', data: blob});
+  } catch(e){ dlErr(e); }
+  btn.textContent = old;
+};
+function fundHtml(it){
+  if (!it || (!it.quelle && !it.analyse)) return '';
+  const q = it.quelle || {}, a = it.analyse || {}, url = safeUrl(q.url);
+  const rows = [];
+  if (a.gewinn_eur != null) rows.push(`Geschätzter Gewinn <b>${eur(a.gewinn_eur)}</b> (Wiederverkauf ~${eur(a.wiederverkauf_eur)}, Einkauf ${eur(a.kosten_eur)})`);
+  if (a.echtheit) rows.push(`Echtheit: ${esc(a.echtheit)}${a.echtheit_grund ? ' – '+esc(a.echtheit_grund) : ''}`);
+  if (a.maengel && a.maengel.length) rows.push(`Mängel: ${esc(a.maengel.join(', '))}`);
+  if (a.schnitt) rows.push(`${esc(a.schnitt)} · Stil ${esc(a.stil_score)}/10`);
+  return `<div class="panel"><h2 class="sec">Fund vom Bot</h2>${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">${esc(q.titel || 'Inserat öffnen')}</a>${q.preis != null ? ' · '+eur(q.preis) : ''}</p>` : ''}${rows.map(r => `<div class="hint">${r}</div>`).join('')}</div>`;
+}
+function itemView(it){ return fundHtml(it) + itemViewBase(it); }
+function itemViewBase(it){
+  if (!it) return '<p class="center">Artikel nicht gefunden.</p>';
+  const id = esc(it.id), img = safeImg(it.thumb);
+  let h = `<div class="panel"><div class="flex">
+    ${img ? `<img class="thumb" style="width:70px;height:92px" src="${esc(img)}" alt="">` : ''}
+    <div><h2 style="margin:0">${esc(it.name)}</h2>
+    <div class="hint">${esc(sizeShort(it))}${letterOf(it) ? ' · '+esc(letterOf(it)) : ''} · EK ${eur(it.ek)}${it.photos ? ' · Fotos: '+esc(it.photos) : ''}</div></div>
+    <span class="right"></span>
+    <button onclick="go('edit','${id}')">Alles bearbeiten</button>
+    ${it.sold ? `<button onclick="unsell('${id}')">Verkauf rückgängig</button>` : `<button class="pri" onclick="sellForm('${id}')">Verkauft</button>`}
+  </div>
+  <div class="prices">
+    ${activePl().includes('vinted') ? `<label>Preis Vinted €<input inputmode="decimal" value="${esc(platPrice(it,'vinted'))}" onchange="setPrice('${id}','priceVinted',this.value)"></label>` : ''}
+    <label>Preis eBay €<input inputmode="decimal" value="${esc(it.priceEbay)}" onchange="setPrice('${id}','priceEbay',this.value)"></label>
+    <label>Preis Kleinanzeigen €<input inputmode="decimal" value="${esc(platPrice(it,'ka'))}" onchange="setPrice('${id}','priceKa',this.value)"></label>
+    ${activePl().includes('depop') ? `<label>Preis Depop €<input inputmode="decimal" value="${esc(platPrice(it,'depop'))}" onchange="setPrice('${id}','priceDepop',this.value)"></label>` : ''}
+    <label>Minimum €<input inputmode="decimal" value="${esc(it.min)}" onchange="setPrice('${id}','min',this.value)"></label>
+    <span class="hint">Änderung wird sofort gespeichert.</span>
+  </div>
+  ${galleryHtml(it)}
+  <div id="sellbox"></div>
+  ${it.sold ? `<p><b style="color:var(--gold)">Verkauft auf ${esc(PL[it.sold.platform]?.name || it.sold.platform)} für ${eur(it.sold.price)} am ${esc(fmtDate(it.sold.date))}</b> · Profit ${eur(profit(it))}</p>` : ''}
+  </div><div class="plats">`;
+  activePl().forEach(k => {
+    const p = plat(it,k), t = title(it,k), b = body(it,k), u = safeUrl(p.link);
+    h += `<div class="plat"><h3>${PL[k].name} ${platBadge(it,k)}</h3>
+      <div class="hint">${esc(category(it,k))}</div>
+      <p style="margin:8px 0"><b>Preis: ${eur(platPrice(it,k))}${PL[k].vb ? ' VB' : ''}</b> <span class="hint">· nicht unter ${eur(it.min)}${k==='ebay' ? ' (Preisvorschläge darunter automatisch ablehnen)' : ''}</span></p>
+      ${k === 'depop' ? '' : `<div class="copyrow">Titel (${t.length}/${PL[k].max} Zeichen) <button class="small" onclick="copyNext(this)">Kopieren</button></div><pre>${esc(t)}</pre>`}
+      <div class="copyrow">Beschreibung <button class="small" onclick="copyNext(this)">Kopieren</button></div><pre>${esc(b)}</pre>
+      ${k === 'depop' ? `<div style="margin:0 0 10px"><div style="font-weight:600;margin-bottom:6px">So bei Depop auswählen</div>
+        <table style="border:0;background:transparent">${depopSpecs(it).map(([l,v]) => `<tr><td class="hint" style="padding:5px 6px">${esc(l)}</td><td style="padding:5px 6px"><b>${esc(v)}</b></td>
+          <td style="padding:5px 6px;text-align:right"><button class="small" data-v="${esc(v)}" onclick="copyText(this,this.dataset.v)">Kopieren</button></td></tr>`).join('')}</table></div>` : ''}
+      ${k === 'ebay' ? `<details open style="margin:0 0 10px"><summary style="cursor:pointer;font-weight:600;margin-bottom:6px">Artikelmerkmale (so bei eBay eintragen)</summary>
+        <table style="border:0;background:transparent">${ebaySpecs(it).map(([l,v]) => `<tr><td class="hint" style="padding:5px 6px">${esc(l)}</td><td style="padding:5px 6px"><b>${esc(v)}</b></td>
+          <td style="padding:5px 6px;text-align:right"><button class="small" data-v="${esc(v)}" onclick="copyText(this,this.dataset.v)">Kopieren</button></td></tr>`).join('')}</table></details>` : ''}
+      <div class="flex">
+        <a href="${PL[k].url}" target="_blank" rel="noopener"><button class="small">Inserieren-Seite öffnen ↗</button></a>
+        ${p.status !== 'online' ? `<button class="small pri" onclick="setStatus('${id}','${k}','online')">✓ Ist online</button>`
+          : `<button class="small" onclick="reupload('${id}','${k}')">↻ Neu hochgeladen</button><button class="small" onclick="setStatus('${id}','${k}','deleted')">Gelöscht</button>`}
+        ${p.status === 'deleted' ? `<button class="small" onclick="setStatus('${id}','${k}','off')">Zurücksetzen</button>` : ''}
+      </div>
+      ${p.status === 'online' ? `<div class="flex" style="margin-top:8px">
+        <label style="flex:1 1 220px">Link zur Anzeige<input value="${esc(p.link)}" placeholder="https://…" onchange="setPlat('${id}','${k}','link',this.value)"></label>
+        <label>Online seit<input type="date" value="${esc(p.since)}" onchange="setPlat('${id}','${k}','since',this.value)"></label></div>
+        ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="hint">Anzeige öffnen ↗</a>` : ''}
+        ${p.reuploads ? `<div class="hint">${num(p.reuploads)}× neu hochgeladen</div>` : ''}` : ''}
+    </div>`;
+  });
+  return h + `</div>`;
+}
+function editView(it){
+  const e = it || {type:'Jeans', gender:'Herren', cond:'Very good', orig:false};
+  const f = (k,l,ph='') => `<label>${l}<input id="f_${k}" value="${esc(e[k] ?? '')}" placeholder="${esc(ph)}"></label>`;
+  const s = (k,l,opts) => `<label>${l}<select id="f_${k}" onchange="sizePreview()">${opts.map(o => `<option ${e[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`;
+  const T = e.titles || {};
+  return `<div class="panel"><h2 style="margin-top:0">${it ? 'Artikel bearbeiten' : 'Neuer Artikel'}</h2>
+  <div class="grid">
+    ${f('name','Name (nur für dich)','Diesel Zavor')}${f('brand','Marke','Diesel')}${f('model','Modell','Zavor')}${f('wash','Waschung (optional)','0070Z')}
+    ${s('type','Art',['Jeans','Track Pants','Trousers','Shorts','Sweatshirt','Knit','Jacket'])}
+    ${f('fit','Passform','Slim Fit / Straight / Baggy')}${s('gender','Herren/Damen',['Herren','Damen','Unisex'])}
+    ${f('colour','Farbe (Text, englisch)','Dark blue')}${f('colourShort','Farbe kurz englisch (Vinted-Titel)','Dark Blue')}${f('colourDe','Farbe deutsch (für Titel)','Dunkelblau')}
+    ${s('cond','Zustand',['New with tags','New','Very good','Good','Satisfactory'])}${f('condNote','Zustand Zusatz','small rips at the hem')}
+  </div>
+  <h3 style="margin:18px 0 6px">Maße in cm</h3>
+  <p class="hint" style="margin:0 0 8px">Größe wird automatisch ausgerechnet. Für Hosen: Bund = flach von Seite zu Seite. L (Länge) geht nur mit Innenbein (Schritt bis Saum). Für Oberteile: Bund = Breite unten am Saum.</p>
+  <div class="grid" oninput="sizePreview()">
+    ${f('len','Länge (gesamt)')}${f('waist','Bund flach / Saumbreite')}${f('thigh','Oberschenkel')}${f('leg','Beinöffnung')}${f('inseam','Innenbein (für L)')}${f('arm','Armlänge (Oberteile)')}
+  </div>
+  <p id="autosize" style="font-weight:600;margin:10px 0"></p>
+  <div class="grid" oninput="sizePreview()">
+    ${f('size','Größe laut Etikett (leer = automatisch)','W30 L32')}${f('letter','Buchstabe (leer = automatisch)','M')}
+  </div>
+  <div class="grid" style="margin-top:14px">
+    ${f('priceVinted','Preis Vinted € (leer = wie eBay)')}${f('priceEbay','Preis eBay €')}${f('priceKa','Preis Kleinanzeigen € (leer = eBay + 3)')}${f('priceDepop','Preis Depop € (leer = eBay + 15 %)')}${f('min','Minimum €')}${f('ek','EK €')}
+    ${f('photos','Fotos-Ordner auf dem PC','Desktop\\Fotos\\zavor')}
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <label style="grid-column:1/-1">Extra-Zeile (optional)<input id="f_extra" value="${esc(e.extra ?? '')}"></label>
+    <label style="grid-column:1/-1">Vinted-Hashtags (max. 10, immer mit #pashastyle #2000s)<input id="f_tags" value="${esc(e.tags ?? '#y2k #2000s #pashastyle #vintage')}"></label>
+    <label style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="f_orig" ${e.orig ? 'checked' : ''}> „💯 100% Original“ (nur echte Teile mit Etikett)</label>
+    <label>Titelbild<input type="file" accept="image/*" id="f_thumb"></label>
+  </div>
+  <p class="hint">Titel werden automatisch gebaut. Nur ausfüllen, wenn du einen eigenen willst:</p>
+  <div class="grid">
+    <label>eigener Vinted-Titel<input id="t_vinted" value="${esc(T.vinted ?? '')}"></label>
+    <label>eigener eBay-Titel (max 80)<input id="t_ebay" maxlength="80" value="${esc(T.ebay ?? '')}"></label>
+    <label>eigener Kleinanzeigen-Titel (max 65)<input id="t_ka" maxlength="65" value="${esc(T.ka ?? '')}"></label>
+    <label>eigener Depop-Titel<input id="t_depop" value="${esc(T.depop ?? '')}"></label>
+  </div>
+  <div class="flex" style="margin-top:14px">
+    <button class="pri" onclick="saveItem(${it ? `'${esc(it.id)}'` : 'null'})">Speichern</button>
+    <button onclick="${it ? `go('item','${esc(it.id)}')` : `go('list')`}">Abbrechen</button>
+    ${it ? `<span class="right"></span><button class="red" onclick="delItem('${esc(it.id)}')">Artikel löschen</button>` : ''}
+  </div></div>`;
+}
+
+// ---------- actions ----------
+window.sizePreview = () => {
+  const g = k => (document.getElementById('f_'+k) || {}).value || '';
+  const it = {type:g('type'), waist:g('waist'), inseam:g('inseam'), size:g('size').trim(), letter:g('letter').trim()};
+  const a = autoSize(it), l = autoLetter(it), el = document.getElementById('autosize');
+  if (!el) return;
+  el.textContent = (a || l) ? 'Automatisch: ' + [a, l].filter(Boolean).join(' · ') + ((it.size || it.letter) ? '  (Etikett-Angabe wird bevorzugt)' : '') : 'Bund eintragen, dann wird die Größe ausgerechnet.';
+};
+window.togglePl = async (k, on) => {
+  let a = activePl().filter(x => x !== k); if (on) a.push(k); a = PKEYS.filter(x => a.includes(x));
+  if (!a.length) { toast('Mindestens eine Plattform muss an sein'); render(); return; }
+  settings = {...settings, activePlatforms: a}; render();
+  try { await DB.doc('meta/settings').set(settings); } catch(e){ toast('Speichern fehlgeschlagen'); }
+};
+window.setFilter = k => { filter = k; view = 'list'; render(); };
+window.setGoal = async () => { const v = prompt('Gewinn-Ziel pro Monat in €', settings.monthGoal || ''); if (v === null) return; settings = {...settings, monthGoal: num(v)}; render(); try { await DB.doc('meta/settings').set(settings); } catch(e){ toast('Speichern fehlgeschlagen'); } };
+window.setDays = async v => { settings = {...settings, reuploadDays: num(v) || 7}; render(); try { await DB.doc('meta/settings').set(settings); } catch(e){ toast('Speichern fehlgeschlagen'); } };
+window.setPrice = (id, f, v) => change(id, it => { it[f] = num(v); }).then(() => toast('Preis gespeichert'));
+window.saveItem = async id => {
+  const v = k => document.getElementById('f_'+k).value.trim();
+  const it = id ? structuredClone(byId(id)) : {id:'i'+Date.now().toString(36), platforms:{}, sold:null, created:today()};
+  ['name','brand','model','wash','type','fit','gender','size','letter','colour','colourDe','cond','condNote','len','waist','thigh','leg','inseam','arm','photos','extra','colourShort','tags'].forEach(k => it[k] = v(k));
+  it.priceEbay = num(v('priceEbay')); it.min = num(v('min')); it.ek = num(v('ek'));
+  it.priceVinted = v('priceVinted') === '' ? it.priceEbay : num(v('priceVinted'));
+  it.priceKa = v('priceKa') === '' ? it.priceEbay + 3 : num(v('priceKa'));
+  it.priceDepop = v('priceDepop') === '' ? Math.round(it.priceEbay*1.15) : num(v('priceDepop'));
+  it.orig = document.getElementById('f_orig').checked;
+  it.titles = {vinted: document.getElementById('t_vinted').value.trim(), ebay: document.getElementById('t_ebay').value.trim(), ka: document.getElementById('t_ka').value.trim(), depop: document.getElementById('t_depop').value.trim()};
+  if (!it.name) it.name = [it.brand, it.model].filter(Boolean).join(' ') || 'Ohne Namen';
+  const file = document.getElementById('f_thumb').files[0];
+  if (file) it.thumb = await makeThumb(file);
+  const i = items.findIndex(x => x.id === it.id); if (i >= 0) items[i] = it; else items.unshift(it);
+  if (await put(it)) toast('Gespeichert');
+  go('item', it.id);
+};
+function makeThumb(file){
+  return new Promise(res => { const img = new Image(); img.onload = () => {
+    const h = 200, w = Math.round(img.width*h/img.height), c = document.createElement('canvas');
+    c.width = w; c.height = h; c.getContext('2d').drawImage(img,0,0,w,h); URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg',0.72));
+  }; img.onerror = () => res(''); img.src = URL.createObjectURL(file); });
+}
+function ask(msg, yes){
+  const m = document.getElementById('modal');
+  m.innerHTML = `<div class="modal"><div><p style="margin-top:0">${esc(msg)}</p><div class="flex"><button class="red" id="m_yes">Ja</button><button id="m_no">Abbrechen</button></div></div></div>`;
+  document.getElementById('m_no').onclick = () => m.innerHTML = '';
+  document.getElementById('m_yes').onclick = () => { m.innerHTML = ''; yes(); };
+}
+window.delItem = id => ask('Artikel wirklich löschen?', async () => {
+  items = items.filter(i => i.id !== id); go('list');
+  try { await DB.doc('items/'+id).delete(); toast('Gelöscht'); } catch(e){ toast('Löschen fehlgeschlagen'); }
+});
+window.setStatus = (id, k, st) => change(id, it => {
+  it.platforms = it.platforms || {}; const p = {...plat(it,k)};
+  p.status = st; if (st === 'online' && !p.since) p.since = today(); if (st === 'off') { p.since = ''; p.link = ''; }
+  it.platforms[k] = p;
+});
+window.setPlat = (id, k, f, v) => change(id, it => { it.platforms = it.platforms || {}; it.platforms[k] = {...plat(it,k), [f]: v}; });
+window.reupload = (id, k) => change(id, it => { it.platforms = it.platforms || {}; const p = {...plat(it,k)}; p.since = today(); p.reuploads = num(p.reuploads)+1; it.platforms[k] = p; })
+  .then(() => toast(PL[k].name+': neu hochgeladen, zählt ab heute'));
+window.sellForm = id => {
+  const it = byId(id);
+  document.getElementById('sellbox').innerHTML = `<div class="flex" style="margin-top:12px;background:var(--goldBg);padding:10px;border-radius:8px">
+    <label>Wo verkauft?<select id="s_pl">${PKEYS.map(k => `<option value="${k}">${PL[k].name}</option>`).join('')}</select></label>
+    <label>Für wie viel €<input id="s_pr" inputmode="decimal" value="${esc(it.priceEbay)}" style="width:100px"></label>
+    <label>Datum<input type="date" id="s_dt" value="${today()}"></label>
+    <button class="pri" onclick="sell('${esc(id)}')">Speichern</button></div>`;
+};
+window.sell = id => {
+  const pl = document.getElementById('s_pl').value, pr = num(document.getElementById('s_pr').value), dt = document.getElementById('s_dt').value || today();
+  change(id, it => { it.sold = {platform:pl, price:pr, date:dt}; it.platforms = it.platforms || {}; it.platforms[pl] = {...plat(it,pl), status:'online'}; }).then(() => {
+    const it = byId(id), rest = PKEYS.filter(k => k !== pl && plat(it,k).status === 'online').map(k => PL[k].name);
+    toast(rest.length ? 'Jetzt löschen auf: '+rest.join(', ') : 'Als verkauft gespeichert');
+  });
+  go('list');
+};
+window.unsell = id => change(id, it => { it.sold = null; });
+window.copyNext = btn => {
+  const text = btn.parentElement.nextElementSibling.textContent;
+  const done = () => { btn.textContent = 'Kopiert ✓'; setTimeout(() => btn.textContent = 'Kopieren', 1200); };
+  const fb = () => { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch(e){ toast('Kopieren ging nicht, bitte markieren'); } t.remove(); };
+  try { navigator.clipboard.writeText(text).then(done, fb); } catch(e){ fb(); }
+};
+function toast(m, ms){ const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms || 2600); }
+
+// ---------- connect ----------
+const timer = setTimeout(() => { if (!loaded) document.getElementById('app').innerHTML = '<p class="center">Verbindung dauert länger als sonst … bitte kurz warten oder die Seite neu öffnen.</p>'; }, 10000);
+(async () => {
+  try { DB = await claude.use('db'); } catch(e){ DB = null; }
+  claude.use('downloads').then(d => { DL = d; if (view === 'item') render(); }).catch(() => {});
+  if (!DB) { clearTimeout(timer); document.getElementById('app').innerHTML = '<p class="center">Keine Verbindung zur Datenbank. Bitte bei claude.ai angemeldet öffnen.</p>'; return; }
+  DB.doc('meta/settings').onSnapshot(s => { if (s.exists) settings = {...settings, ...s.data()}; render(); }, () => {});
+  DB.collection('items').onSnapshot(snap => {
+    clearTimeout(timer);
+    items = snap.docs.map(d => ({id: d.id, ...structuredClone(d.data())}))
+      .sort((a,b) => String(b.created||'').localeCompare(String(a.created||'')) || String(a.name||'').localeCompare(String(b.name||'')));
+    loaded = true;
+    const focus = document.activeElement && document.activeElement.tagName;
+    if (view === 'edit' || focus === 'INPUT' || focus === 'SELECT') return;
+    render();
+  }, err => { clearTimeout(timer); document.getElementById('app').innerHTML = '<p class="center">Laden fehlgeschlagen. Bitte Seite neu öffnen.</p>'; });
+})();
+}
+</script>
+<button class="chatbtn" onclick="toggleChat()">KI fragen</button>
+<aside class="chat" id="chat" aria-label="KI-Chat">
+  <header class="flex"><b>KI (Gemini, kostenlos)</b><span class="hint">kennt deine Artikel und Verkäufe</span>
+    <button class="small right" onclick="resetChat()">Neu</button><button class="small" onclick="toggleChat()">✕</button></header>
+  <div class="log" id="chatlog"><div class="m a">Frag mich z. B.: „Was hat sich am besten verkauft?“, „Setz Zavor auf 30 €“ oder „Schreib den Titel für die Mustang neu“.</div></div>
+  <form onsubmit="sendChat(event)"><textarea id="chatin" placeholder="Nachricht … (Enter = senden)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat(event)}"></textarea><button class="pri">Senden</button></form>
+</aside>
+<script>
+window.toggleChat = () => { const c = document.getElementById('chat'); c.classList.toggle('open'); if (c.classList.contains('open')) document.getElementById('chatin').focus(); };
+function chatMsg(cls, text){ const d = document.createElement('div'); d.className = 'm '+cls; d.textContent = text; const l = document.getElementById('chatlog'); l.appendChild(d); l.scrollTop = l.scrollHeight; return d; }
+window.resetChat = async () => { await fetch('/api/chat/reset', {method:'POST'}); document.getElementById('chatlog').innerHTML = ''; chatMsg('a', 'Neues Gespräch.'); };
+let chatBusy = false;
+window.sendChat = async e => {
+  e.preventDefault(); if (chatBusy) return;
+  const inp = document.getElementById('chatin'), text = inp.value.trim(); if (!text) return;
+  inp.value = ''; chatMsg('u', text); const wait = chatMsg('a', 'denkt nach …'); chatBusy = true;
+  try { const r = await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
+        const j = await r.json(); wait.textContent = j.reply || '(keine Antwort)'; }
+  catch(err){ wait.textContent = 'Keine Verbindung zur App.'; }
+  chatBusy = false;
+};
+</script>
+</body>
+</html>
