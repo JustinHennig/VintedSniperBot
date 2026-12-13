@@ -267,8 +267,9 @@ def adjust_strictness(settings: dict) -> None:
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 
-# Lowest allowed check interval — anything below would hammer Vinted
-MIN_INTERVAL_MINUTES = 0.25
+# Lowest allowed check interval (12 s) — anything below would hammer Vinted.
+# Shared requests keep a 12-s cycle at about the load 20 s had before.
+MIN_INTERVAL_MINUTES = 0.2
 
 
 # Resolves a path from config.json: relative paths count from the project
