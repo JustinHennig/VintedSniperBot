@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vinted Zentrale</title>
+<link rel="icon" type="image/png" sizes="512x512" href="/static/app.png">
 <link rel="icon" href="/static/app.ico">
 <style>
 /* VOICE: plain working tool, calm and quick
@@ -462,7 +463,7 @@ function tgAnnounce(fresh){
   if (!tgNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
   for (const m of msgs.slice(-3)) {
     const lines = String(m.text || '').split('\n').filter(Boolean);
-    const n = new Notification(lines[0] || 'Neue Nachricht vom Bot', {body: lines.slice(1, 4).join('\n'), icon: safeUrl(m.photo) || '/static/app.ico', tag: 'tg' + m.n, silent: true});
+    const n = new Notification(lines[0] || 'Neue Nachricht vom Bot', {body: lines.slice(1, 4).join('\n'), icon: safeUrl(m.photo) || '/static/app.png', tag: 'tg' + m.n, silent: true});
     n.onclick = () => { window.focus(); go('telegram'); n.close(); };
   }
 }
