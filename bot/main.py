@@ -570,10 +570,12 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
             and (listing.seller_review_count or 0) > shop_reviews:
         return f"Reseller ('{listing.seller_name}', {listing.seller_review_count} Bewertungen)"
 
-    # Resellers stuff title/description with hashtags and emojis
+    # Resellers stuff title/description with hashtags and emojis. Many private
+    # sellers use hashtags too, so they only count together with emojis.
     max_tags = settings.get("max_hashtags", 3)
-    if max_tags and (n := count_hashtags(listing)) >= max_tags:
-        return f"Reseller ({n} Hashtags)"
+    if max_tags and (n := count_hashtags(listing)) >= max_tags \
+            and (e := count_emojis(listing)) >= max(1, settings.get("max_emojis", 5) // 2):
+        return f"Reseller ({n} Hashtags + {e} Emojis)"
     kw = blocked_keyword_in(listing.description, search_config)
     if kw:
         return f"Gesperrtes Keyword in Beschreibung: '{kw}'"

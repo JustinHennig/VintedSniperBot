@@ -83,7 +83,14 @@
         "rabox",
         "kycut",
         "industry",
-        "1955"
+        "1955",
+        "taille basse",
+        "low rise",
+        "lowrise",
+        "low waist",
+        "tiefe taille",
+        "hüftjeans",
+        "vita bassa"
       ],
       "farben_gesperrt": [
         "schwarz"
@@ -160,6 +167,15 @@
         2,
         3,
         4
+      ],
+      "keywords_preferred": [
+        "taille basse",
+        "low rise",
+        "lowrise",
+        "low waist",
+        "tiefe taille",
+        "hüftjeans",
+        "vita bassa"
       ]
     },
     {
@@ -246,15 +262,16 @@
         "tuta",
         "chino",
         "chinos",
-        "cargo"
+        "cargo",
+        "signature",
+        "511",
+        "501"
       ],
       "enabled": true,
       "color_ids": [
         9,
         26,
-        27,
-        3,
-        12
+        27
       ],
       "keywords_preferred": [
         "507",
@@ -264,10 +281,19 @@
         "copper",
         "bootcut",
         "boot cut",
-        "506"
+        "506",
+        "taille basse",
+        "low rise",
+        "lowrise",
+        "low waist",
+        "tiefe taille",
+        "hüftjeans",
+        "vita bassa"
       ],
       "farben_gesperrt": [
-        "schwarz"
+        "schwarz",
+        "grau",
+        "weiss"
       ],
       "status_ids": [
         1,
@@ -342,6 +368,15 @@
         2,
         3,
         4
+      ],
+      "keywords_preferred": [
+        "taille basse",
+        "low rise",
+        "lowrise",
+        "low waist",
+        "tiefe taille",
+        "hüftjeans",
+        "vita bassa"
       ]
     },
     {
@@ -436,7 +471,14 @@
         11897
       ],
       "keywords_preferred": [
-        "michigan"
+        "michigan",
+        "taille basse",
+        "low rise",
+        "lowrise",
+        "low waist",
+        "tiefe taille",
+        "hüftjeans",
+        "vita bassa"
       ],
       "status_ids": [
         1,
@@ -484,6 +526,15 @@
         2,
         3,
         4
+      ],
+      "keywords_preferred": [
+        "taille basse",
+        "low rise",
+        "lowrise",
+        "low waist",
+        "tiefe taille",
+        "hüftjeans",
+        "vita bassa"
       ]
     }
   ],
