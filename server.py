@@ -861,13 +861,20 @@ if __name__ == "__main__":
     logger.info(f"Starting web server — open http://localhost:{port}")
 
     funde.init(lambda: _config)
-    threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
+    # Nur-App mode: the bot runs on another machine (Pi); this PC only mirrors the
+    # user's Telegram chat with it and must not poll Telegram or search itself.
+    from bot import tgkonto
+    nur_app = tgkonto.start()
+    if nur_app:
+        logger.info("Nur-App mode (credentials.json telegram_konto): no own bot, no Telegram polling")
+    else:
+        threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
     # Suggestions whose GitHub issue couldn't be created before the restart
     threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()
 
     # Start searching right away so a reboot, power cut or service restart doesn't
     # leave the bot silently stopped until someone sends "start".
-    if settings.get("autostart", True):
+    if settings.get("autostart", True) and not nur_app:
         _start_bot()
         logger.info("Bot started automatically (settings.autostart)")
 
