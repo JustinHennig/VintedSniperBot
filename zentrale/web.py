@@ -162,6 +162,19 @@ def api_fotos_status(job_id):
     return (jsonify(job), 200) if job else (jsonify({"error": "unbekannt"}), 404)
 
 
+# Favourites/views of own listings from the public Vinted page (zentrale/vintedstats.py)
+@bp.route("/api/zentrale/vinted-stats/<item_id>", methods=["POST"])
+def api_vinted_stats(item_id: str):
+    from zentrale import vintedstats
+    return jsonify(vintedstats.update_item(item_id, force=True))
+
+
+@bp.route("/api/zentrale/vinted-stats", methods=["POST"])
+def api_vinted_stats_all():
+    from zentrale import vintedstats
+    return jsonify({"started": vintedstats.update_all()})
+
+
 # Copy of the Telegram chat ("Telegram" page of the app)
 @bp.route("/api/telegram")
 def api_telegram():

@@ -676,16 +676,19 @@ function reminders(){
       if (stufe === 3) r.push({it, k, typ:'fotos', stufe, text:`seit ${total} Tagen nicht verkauft → neue Fotos und Beschreibung`});
       else if (price) { const neu = Math.max(num(it.min), Math.round(price * 0.9)); if (neu < price) r.push({it, k, typ:'preis', stufe, neu, text:`seit ${total} Tagen nicht verkauft → Preis von ${eur(price)} auf ${eur(neu)} senken`}); }
     }
+    if (k === 'vinted' && p.closed === true) r.push({it, k, typ:'closed', text:'ist auf Vinted nicht mehr aktiv (verkauft oder gelöscht?) → hier eintragen'});
     if (p.views !== undefined && p.views !== '' && d >= 2 && num(p.views) < 20 && p.viewsOk !== String(p.views))
       r.push({it, k, typ:'views', text:`nur ${num(p.views)} Aufrufe nach ${d} Tagen → Titelbild tauschen oder neu hochladen`});
   }));
   return r;
 }
 function remindBox(){
-  const r = reminders(); if (!r.length) return '';
+  const r = reminders();
+  if (!r.length) return `<div class="todo remind"><h3>Erinnerungen</h3><p class="hint" style="margin:0">Gerade ist nichts fällig. Hier erscheint es, wenn ein Artikel neu hochgeladen werden sollte, seit 7, 14 oder 21 Tagen nicht verkauft ist, wenig Aufrufe hat oder auf Vinted nicht mehr aktiv ist. Dafür muss der Artikel bei Vinted auf „online“ stehen.</p></div>`;
   return `<div class="todo remind"><h3>Erinnerungen (${r.length})</h3>` + r.map(x => { const id = esc(x.it.id);
     const btn = x.typ === 'reupload' ? `<button class="small pri" onclick="reupload('${id}','${x.k}')">↻ Neu hochgeladen</button>`
       : x.typ === 'preis' ? `<button class="small pri" onclick="dropPrice('${id}','${x.k}',${x.neu},${x.stufe})">Auf ${eur(x.neu)} gesenkt</button><button class="small" onclick="dropDone('${id}','${x.k}',${x.stufe})">Lassen</button>`
+      : x.typ === 'closed' ? `<button class="small pri" onclick="go('item','${id}')">Ansehen</button>`
       : x.typ === 'fotos' ? `<button class="small" onclick="dropDone('${id}','${x.k}',${x.stufe})">Erledigt</button>`
       : `<button class="small" onclick="setPlat('${id}','${x.k}','viewsOk','${esc(String(x.it.platforms[x.k].views))}')">Erledigt</button>`;
     return `<div><a href="#" onclick="go('item','${id}');return false"><b>${esc(x.it.name)}</b></a> <span>${esc(x.text)}</span> ${btn}</div>`; }).join('') +
@@ -695,6 +698,14 @@ window.dropPrice = (id, k, neu, stufe) => change(id, it => {
   const f = {vinted:'priceVinted', ka:'priceKa', ebay:'priceEbay', depop:'priceDepop'}[k]; it[f] = neu;
   it.platforms = it.platforms || {}; it.platforms[k] = {...plat(it,k), dropDone: stufe};
 }).then(() => toast('Preis gespeichert. Auf Vinted auch ändern.'));
+window.vintedStats = async (id, btn) => {
+  btn.disabled = true; btn.textContent = 'Hole …';
+  const r = await fetch('/api/zentrale/vinted-stats/' + encodeURIComponent(id), {method:'POST'}); const j = await r.json().catch(() => ({}));
+  btn.disabled = false; btn.textContent = '↻ Von Vinted holen';
+  toast(j.ok ? `Aufrufe ${j.views ?? '?'} · Favoriten ${j.favs ?? '?'}` : (j.error || 'Ging nicht'), 5000);
+};
+// once a day: refresh favourites/views of all online Vinted items that have a link (runs slowly in the background)
+function statsDaily(){ if (localStorage.getItem('statsDay') === today()) return; localStorage.setItem('statsDay', today()); fetch('/api/zentrale/vinted-stats', {method:'POST'}).catch(() => {}); }
 window.dropDone = (id, k, stufe) => setPlat(id, k, 'dropDone', stufe);
 // Windows notification once a day when reminders are due
 function remindNotify(){
@@ -902,7 +913,7 @@ function buchView(){
   const aus = ausgaben().filter(a => String(a.date).startsWith(Y));
   const U = sold.reduce((s,i)=>s+num(i.sold.price),0), E = sold.reduce((s,i)=>s+num(i.ek),0), G = sold.reduce((s,i)=>s+fee(i),0), A = aus.reduce((s,a)=>s+num(a.betrag),0);
   const years = [...new Set([new Date().getFullYear(), ...items.filter(i => i.sold).map(i => +String(i.sold.date).slice(0,4)), ...ausgaben().map(a => +String(a.date).slice(0,4))])].filter(Boolean).sort((a,b)=>b-a);
-  let h = `<div class="flex"><h2 class="sec" style="margin:0">Buchhaltung</h2><select onchange="buchJahr=+this.value;render()">${years.map(y => `<option ${y===buchJahr?'selected':''}>${y}</option>`).join('')}</select>
+  let h = `<div class="flex"><button onclick="go('stats')">← Zurück</button><h2 class="sec" style="margin:0">Buchhaltung</h2><select onchange="buchJahr=+this.value;render()">${years.map(y => `<option ${y===buchJahr?'selected':''}>${y}</option>`).join('')}</select>
     <span class="right"></span><button class="pri" onclick="buchCsv()">Als Excel-Datei (CSV) speichern</button></div>`;
   h += `<div class="stats"><div class="stat"><b>${eur(U)}</b><span>Einnahmen ${Y}</span></div><div class="stat"><b>${eur(E)}</b><span>Wareneinsatz (EK der verkauften Teile)</span></div>
     <div class="stat"><b>${eur(G + A)}</b><span>Gebühren + Ausgaben</span></div><div class="stat hero"><b>${eur(U - E - G - A)}</b><span>Gewinn ${Y}</span></div></div>`;
@@ -1032,7 +1043,8 @@ function itemViewBase(it){
         <label>Online seit<input type="date" value="${esc(p.since)}" onchange="setPlat('${id}','${k}','since',this.value)"></label></div>
         <div class="views"><label>Aufrufe<input inputmode="numeric" value="${esc(p.views ?? '')}" onchange="setPlat('${id}','${k}','views',this.value)"></label>
         <label>Favoriten<input inputmode="numeric" value="${esc(p.favs ?? '')}" onchange="setPlat('${id}','${k}','favs',this.value)"></label>
-        <span class="hint" style="align-self:end">Aus der Vinted-App abschreiben. Unter 20 Aufrufen erinnert die App.</span></div>
+        ${k === 'vinted' ? `<button class="small" style="align-self:end" onclick="vintedStats('${id}',this)">↻ Von Vinted holen</button>` : ''}
+        <span class="hint" style="align-self:end">${k === 'vinted' && p.statsDate ? 'Stand '+esc(p.statsDate)+' · ' : ''}Mit Link holt die App die Zahlen einmal am Tag selbst. Unter 20 Aufrufen erinnert sie dich.</span></div>
         ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="hint">Anzeige öffnen ↗</a>` : ''}
         ${p.reuploads ? `<div class="hint">${num(p.reuploads)}× neu hochgeladen</div>` : ''}` : ''}
     </div>`;
@@ -1181,7 +1193,7 @@ const timer = setTimeout(() => { if (!loaded) document.getElementById('app').inn
     items = snap.docs.map(d => ({id: d.id, ...structuredClone(d.data())}))
       .sort((a,b) => String(b.created||'').localeCompare(String(a.created||'')) || String(a.name||'').localeCompare(String(b.name||'')));
     if (!loaded && location.hash === '#buchhaltung') view = 'buchhaltung';
-    loaded = true; setTimeout(remindNotify, 3000);
+    loaded = true; setTimeout(remindNotify, 3000); setTimeout(statsDaily, 20000);
     const focus = document.activeElement && document.activeElement.tagName;
     if (view === 'edit' || view === 'fotos' || view === 'telegram' || focus === 'INPUT' || focus === 'SELECT') return;
     render();
