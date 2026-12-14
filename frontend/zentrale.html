@@ -1085,8 +1085,6 @@ function itemViewBase(it){
   </div>
   <div class="prices">
     ${activePl().includes('vinted') ? `<label>Preis Vinted €<input inputmode="decimal" value="${esc(platPrice(it,'vinted'))}" onchange="setPrice('${id}','priceVinted',this.value)"></label>` : ''}
-    <label>Preis eBay €<input inputmode="decimal" value="${esc(it.priceEbay)}" onchange="setPrice('${id}','priceEbay',this.value)"></label>
-    <label>Preis Kleinanzeigen €<input inputmode="decimal" value="${esc(platPrice(it,'ka'))}" onchange="setPrice('${id}','priceKa',this.value)"></label>
     ${activePl().includes('depop') ? `<label>Preis Depop €<input inputmode="decimal" value="${esc(platPrice(it,'depop'))}" onchange="setPrice('${id}','priceDepop',this.value)"></label>` : ''}
     <label>Minimum €<input inputmode="decimal" value="${esc(it.min)}" onchange="setPrice('${id}','min',this.value)"></label>
     <span class="hint">Änderung wird sofort gespeichert.</span>
