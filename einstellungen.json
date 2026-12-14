@@ -264,8 +264,7 @@
         "chinos",
         "cargo",
         "signature",
-        "511",
-        "501"
+        "511"
       ],
       "enabled": true,
       "color_ids": [
@@ -539,15 +538,15 @@
     }
   ],
   "settings": {
-    "max_workers": 3,
-    "check_interval_minutes": 0.34,
+    "max_workers": 6,
+    "check_interval_minutes": 0.2,
     "max_listing_age_hours": 0.25,
+    "ruhezeit": [2, 7],
     "price_tolerance_eur": 5,
     "max_hashtags": 3,
     "max_emojis": 5,
     "hot_min_likes": 2,
     "hot_max_age_minutes": 1,
-    "vintage_shop_min_reviews": 100,
     "min_gesamt": 4,
     "always_send_below_eur": 5,
     "keywords_blocked_jeans": [
@@ -584,7 +583,6 @@
     "min_gesamt_untergrenze": 4,
     "min_gesamt_obergrenze": 9.5,
     "nur_artikelpreis": true,
-    "haeufige_uploads_filtern": false,
     "schnell_verkauft_minuten": 5,
     "verkaeufer_gesperrt": [
       "dema0",

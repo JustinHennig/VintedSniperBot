@@ -73,6 +73,12 @@ assert (item["title"], item["price"], item["brand"], item["size"], item["conditi
     ("Jean Diesel - taille L", 21.2, "Diesel", "L", 1, "https://www.vinted.de/items/9-jean"), item
 assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: louis · 5,0 (2 Bewertungen)", item["notes"]
 assert fliptrack.listing_from_message("Samba: Adidas Samba\n💶 4,00 €\n🏷️ Gut\nhttps://x")["price"] == 4.0
+# The AI analysis shows up in the message; its label line doesn't pass for the brand line
+_l = Listing("10", "Jeans", 10.0, "https://www.vinted.de/items/10", "", size="M")
+_l.analyse = {"gewinn_eur": 20.0, "wiederverkauf_eur": 35.0, "kosten_eur": 15.0, "modell": "Zavor",
+              "groesse_etikett": "W33", "zustand": "gut", "schnitt": "Bootcut", "stil_score": 8}
+_msg = format_listing_message(_l, "Diesel")
+assert "💰 Gewinn ca. 20,00 €" in _msg and fliptrack.listing_from_message(_msg)["brand"] == "", _msg
 assert fliptrack.parse_args(" 25 3") == (25.0, 3)
 assert fliptrack.parse_args(" 4,50") == (4.5, None)
 assert fliptrack.parse_args("") == (None, None)
@@ -113,6 +119,61 @@ _m = _with_shared(_sh, _lo)
 assert _m["searches"] == [{"name": "A", "max_price": 12, "enabled": False}, {"name": "B"}]
 assert _m["settings"] == {"min_waschung": 5, "port": 1}
 assert _local_part(_m, _sh) == _lo
+
+# Seller names of shops/resellers; "vinted" in a private seller's name doesn't count
+from bot.scraper import SELLER_NAME_WORDS, reseller_name_word
+assert reseller_name_word("totorevint", SELLER_NAME_WORDS) == "vint"
+assert reseller_name_word("Friperie_Lea", SELLER_NAME_WORDS) == "frip"
+assert reseller_name_word("marie_vinted", SELLER_NAME_WORDS) is None
+assert reseller_name_word("louis12087557", SELLER_NAME_WORDS) is None
+
+# Shared requests: same filters except brand/price group together; each search
+# gets only its brand and price range back
+from bot import main as _main
+_a = {"name": "A", "catalog_ids": [257], "size_ids": [2, 1], "brand_ids": [161], "max_price": 10}
+_b = {"name": "B", "catalog_ids": [257], "size_ids": [1, 2], "brand_ids": [10], "max_price": 20}
+assert _main._group_key(_a) == _main._group_key(_b) != _main._group_key({**_b, "color_ids": [9]})
+assert _main._shared_search([_a, _b])["brand_ids"] == [10, 161] and _main._shared_search([_a, _b])["max_price"] == 20
+_main._brand_names.update({"161": "diesel", "10": "levi's"})
+_page = [Listing("1", "x", 15.0, "", "", brand="Diesel"), Listing("2", "y", 9.0, "", "", brand="Diesel"),
+         Listing("3", "z", 15.0, "", "", brand="Levi's")]
+assert [l.listing_id for l in _main._own_listings(_a, _page)] == ["2"]
+assert [l.listing_id for l in _main._own_listings(_b, _page)] == ["3"]
+assert _main.in_quiet_hours([2, 7], 2) and _main.in_quiet_hours([2, 7], 6) and not _main.in_quiet_hours([2, 7], 7)
+assert _main.in_quiet_hours([23, 6], 23) and _main.in_quiet_hours([23, 6], 0) and not _main.in_quiet_hours([23, 6], 12)
+assert not _main.in_quiet_hours([], 3)
+
+
+# Gemini: once the main model's daily quota is used up, calls go to the fallback model
+from types import SimpleNamespace
+from bot import bildcheck as _bc
+_calls = []
+def _fake_post(url, **kw):
+    _calls.append(url.split("/models/")[1].split(":")[0])
+    used_up = _calls[-1] == "main" or len(_calls) > 3
+    return SimpleNamespace(status_code=429 if used_up else 200, ok=not used_up, text="GenerateRequestsPerDay")
+_real_post, _bc.requests.post = _bc.requests.post, _fake_post
+_creds = {"api_key": "x", "model": "main", "fallback_model": "zweit"}
+assert _bc.generate(_creds, {}, 5).ok and _calls == ["main", "zweit"]  # switched within the same call
+assert _bc.generate(_creds, {}, 5).ok and _calls[-1] == "zweit"          # main stays skipped
+assert _bc.generate(_creds, {}, 5) is None and _bc._paused_until          # both used up: AI paused
+_bc.requests.post = _real_post
+_bc._day_used_up.clear()
+_bc._paused_until = None
+
+# Malformed quiet hours must not raise (that would stop the bot loop)
+assert not _main.in_quiet_hours(["2:00", "7:00"], 3) and not _main.in_quiet_hours(None, 3) and not _main.in_quiet_hours([2], 3)
+
+# Telegram: all recipients at once, failed ones returned
+import time as _time
+from bot import notifier as _nt
+def _slow_post(url, json=None, **kw):
+    _time.sleep(0.3)
+    return SimpleNamespace(status_code=400 if json["chat_id"] == "b" else 200, text="")
+_real_post, _nt.requests.post = _nt.requests.post, _slow_post
+_t0 = _time.time()
+assert _nt._send_each("t", "sendMessage", ["a", "b", "c"], {}, 0) == ["b"] and _time.time() - _t0 < 0.8
+_nt.requests.post = _real_post
 
 # App: own listing's favourites/views, only from the item's own block (not recommendations)
 from zentrale.vintedstats import parse_counts

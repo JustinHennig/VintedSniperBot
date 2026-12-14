@@ -18,7 +18,6 @@
 import json
 import logging
 
-import requests
 
 from bot import bildcheck
 
@@ -134,9 +133,9 @@ def analyse_listing(listing, settings: dict) -> dict | None:
             "generationConfig": {"responseMimeType": "application/json", "responseSchema": _SCHEMA,
                                  "temperature": 0, "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"},
         }
-        model = creds.get("model") or bildcheck.DEFAULT_MODEL
-        resp = requests.post(bildcheck.API_URL.format(model=model), json=body, timeout=90,
-                             headers={"x-goog-api-key": key})
+        resp = bildcheck.generate(creds, body, timeout=90)
+        if resp is None:
+            return None
         if not resp.ok:
             logger.warning(f"Analysis: Gemini error {resp.status_code}: {resp.text[:300]}")
             return None
@@ -176,7 +175,7 @@ def format_lines(result: dict | None) -> list[str]:
                      f"Einkauf {_eur(result['kosten_eur'])})")
     tag = " · ".join(x for x in (result.get("modell"), result.get("groesse_etikett")) if x)
     if tag:
-        lines.append(f"🏷️ Etikett: {tag}")
+        lines.append(f"🔖 Etikett: {tag}")
     echt = {"plausibel": "✅ Echtheit plausibel", "zweifelhaft": "⚠️ Echtheit zweifelhaft",
             "unklar": "❔ Echtheit unklar"}.get(result.get("echtheit"), "")
     if echt:

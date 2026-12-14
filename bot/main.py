@@ -11,6 +11,7 @@ import shutil
 import sys
 import time
 import traceback
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from logging.handlers import RotatingFileHandler
@@ -20,7 +21,6 @@ from threading import Lock
 from bot import analyse, bildcheck, funde
 from bot.notifier import (
     active_chat_ids,
-    notify_new_listing,
     send_telegram_message,
     send_telegram_photo,
 )
@@ -31,6 +31,7 @@ from bot.scraper import (
     fetch_item_details,
     fetch_listings,
     fetch_newest_listing_id,
+    LIST_FILTERS,
     blocked_keyword_in,
     count_emojis,
     has_follower_discount,
@@ -38,8 +39,8 @@ from bot.scraper import (
     has_search_criteria,
     is_good_deal,
     preferred_keywords,
-    wardrobe_reseller_reason,
-    white_background_share,
+    reseller_name_word,
+    SELLER_NAME_WORDS,
 )
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -47,7 +48,6 @@ CONFIG_FILE = PROJECT_ROOT / "config.json"
 # Template tracked in git. config.json itself is gitignored because the bot
 # edits it at runtime (dashboard, Telegram) — tracking it would make every
 # deployment's git pull conflict with those edits.
-CONFIG_EXAMPLE_FILE = PROJECT_ROOT / "config.example.json"
 CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 # Searches and rules shared by every bot (PC and Pi), tracked in git so a push
 # to main reaches all of them. config.json only holds what differs locally.
@@ -264,8 +264,9 @@ def adjust_strictness(settings: dict) -> None:
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 
-# Lowest allowed check interval — anything below would hammer Vinted
-MIN_INTERVAL_MINUTES = 0.25
+# Lowest allowed check interval (12 s) — anything below would hammer Vinted.
+# Shared requests keep a 12-s cycle at about the load 20 s had before.
+MIN_INTERVAL_MINUTES = 0.2
 
 
 # Resolves a path from config.json: relative paths count from the project
@@ -334,15 +335,8 @@ def _hide_token(record: logging.LogRecord) -> bool:
 # credentials.json is gitignored and holds API keys / tokens.
 def load_config() -> dict:
     shared = _load_shared()
-    if not CONFIG_FILE.exists() and shared:
-        CONFIG_FILE.write_text('{"settings": {}}\n', encoding="utf-8")  # all from the shared file
     if not CONFIG_FILE.exists():
-        if not CONFIG_EXAMPLE_FILE.exists():
-            print(f"[ERROR] Konfigurationsdatei nicht gefunden: {CONFIG_FILE}")
-            sys.exit(1)
-        # First start of a fresh checkout: begin with the template
-        shutil.copyfile(CONFIG_EXAMPLE_FILE, CONFIG_FILE)
-        print(f"[INFO] {CONFIG_FILE.name} aus {CONFIG_EXAMPLE_FILE.name} erstellt.")
+        CONFIG_FILE.write_text('{"settings": {}}\n', encoding="utf-8")  # all from the shared file
     with CONFIG_FILE.open(encoding="utf-8") as f:
         config = _with_shared(shared, json.load(f))
 
@@ -422,6 +416,7 @@ def config_without_credentials(config: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 SEEN_MAX_AGE_DAYS = 7  # IDs older than this are removed from seen_listings.json
+SEEN_FILE = "data/seen_listings.json"  # default of settings.seen_listings_file
 
 
 # Seen-set key for a listing checked by one search ("Nike Tech Fleece|10708418758").
@@ -439,6 +434,16 @@ _INIT_SUFFIX = "|init"
 
 def _init_key(search_name: str) -> str:
     return search_name + _INIT_SUFFIX
+
+
+# settings.ruhezeit = [from, to] in full local hours, e.g. [2, 7]: no searches
+# from 2:00 to 6:59 (saves AI quota). Also works across midnight ([23, 6]).
+def in_quiet_hours(ruhezeit, hour: int) -> bool:
+    try:
+        start, end = int(ruhezeit[0]), int(ruhezeit[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return False  # unset or malformed: no quiet hours
+    return start <= hour < end if start <= end else (hour >= start or hour < end)
 
 
 # Loads previously seen listing IDs from disk, pruning entries older than SEEN_MAX_AGE_DAYS.
@@ -538,37 +543,22 @@ def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> N
         logger.info(f"Skipped listing {listing_id}: {what} after {MAX_ATTEMPTS} attempts")
 
 
-# Reason to drop a listing once its item page is loaded — blocked seller, age,
-# total price, reseller signs, AI photo check — or None to send it. Cheap
-# listings skip the reseller and AI rules. Sets listing.ki.
+# Reason to drop a listing once its item page is loaded — age,
+# total price, reseller signs — or None. Cheap listings skip the reseller rules.
+# The AI check comes separately (_ai_reject_reason).
 def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_hours) -> str | None:
-    if listing.seller_name and listing.seller_name.lower() in blocked_seller_names(settings):
-        return f"Gesperrter Verkäufer '{listing.seller_name}'"
     good, reason = check_item_details(listing, search_config, max_age_hours,
                                       settings.get("price_tolerance_eur", 0),
                                       settings.get("nur_artikelpreis", False))
     if not good:
         return reason
-
     if listing.cheap:
-        # Cheap jeans skip all other rules, but plain denim without any
-        # visible wash is never sent.
-        min_wash = settings.get("min_waschung")
-        if min_wash and bildcheck.is_enabled(settings) and bildcheck.item_type(search_config, listing) == "jeans":
-            listing.ki = bildcheck.check_listing(listing, "jeans")
-            if listing.ki:
-                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
-                score = listing.ki.get("y2k_score")
-                if score is not None and score < min_wash:
-                    return f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {min_wash})"
         return None
 
-    # Vintage shops: "vint" in the seller name ("vintage", "totorevint",
-    # "vintpull" …) plus many reviews
-    shop_reviews = settings.get("vintage_shop_min_reviews", 100)
-    if shop_reviews and "vint" in listing.seller_name.lower() \
-            and (listing.seller_review_count or 0) > shop_reviews:
-        return f"Reseller ('{listing.seller_name}', {listing.seller_review_count} Bewertungen)"
+    # Shops and resellers name themselves so: "vintagestore", "totorevint", "retro_finds" …
+    word = reseller_name_word(listing.seller_name, settings.get("verkaeufer_name_woerter", SELLER_NAME_WORDS))
+    if word:
+        return f"Reseller (Name '{listing.seller_name}' enthält '{word}')"
 
     # Resellers stuff title/description with hashtags and emojis. Many private
     # sellers use hashtags too, so they only count together with emojis.
@@ -582,50 +572,52 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
     max_emojis = settings.get("max_emojis", 5)
     if max_emojis and (n := count_emojis(listing)) >= max_emojis:
         return f"Reseller ({n} Emojis)"
-    if listing.frequent_uploader and settings.get("haeufige_uploads_filtern", False):
-        return "Reseller (Badge 'Häufige Uploads')"
     if has_follower_discount(listing):
         return "Reseller (Rabatt für Follower)"
-
-    # Cut-out product shots on pure white are resellers, not private sellers
-    min_white = settings.get("white_background_share", 0.6)
-    if min_white and not search_config.get("allow_white_background"):
-        share = white_background_share(listing.image_url)
-        if share is not None and share >= min_white:
-            return f"Reseller (weißer Hintergrund, {share:.0%} vom Rand)"
-
-    # Seller's wardrobe: many listings in total or many of the same brand.
-    # Only listings that passed everything above get here, and each
-    # seller is looked up at most every 6 h.
-    if not search_config.get("allow_business"):
-        reason = wardrobe_reseller_reason(listing, settings)
-        if reason:
-            return reason
-
-    # AI photo check (Gemini). A failed check never drops the listing.
-    typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None
-    if typ:
-        listing.ki = bildcheck.check_listing(listing, typ)
-    if listing.ki:
-        # Jeans: overall score and its minimum; jackets/hoodies: fur, print,
-        # worn title photo, studio — reject_reason covers all item types.
-        rules = effective_settings(settings)
-        if typ == "jeans":
-            listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
-            # Good models (keywords_preferred) skip the minimum overall score;
-            # skinny, damage, colour and reseller signs still count.
-            if preferred_keywords(listing, search_config):
-                rules = {**rules, "min_gesamt": 0}
-        reason = bildcheck.reject_reason(listing.ki, rules)
-        # Colours this search does not want (e.g. black Diesel), as seen by the AI
-        if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
-            reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
-        if not reason:
-            kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
-            if kw:
-                reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
-        return reason
     return None
+
+
+# AI photo check and reseller analysis (Gemini); sets listing.ki and
+# listing.analyse. Returns the reason to drop the listing, or None — also when
+# the AI fails or is off. Cheap jeans only need a visible wash.
+def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | None:
+    typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None
+    reason = None
+    if listing.cheap:
+        min_wash = settings.get("min_waschung")
+        if min_wash and typ == "jeans":
+            listing.ki = bildcheck.check_listing(listing, "jeans")
+            if listing.ki:
+                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+                score = listing.ki.get("y2k_score")
+                if score is not None and score < min_wash:
+                    reason = f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {min_wash})"
+    elif typ:
+        listing.ki = bildcheck.check_listing(listing, typ)
+        if listing.ki:
+            # Jeans: overall score and its minimum; jackets/hoodies: fur, print,
+            # worn title photo, white background, studio — reject_reason covers all types.
+            rules = effective_settings(settings)
+            if typ == "jeans":
+                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+                # Good models (keywords_preferred) skip the minimum overall score;
+                # skinny, damage, colour and reseller signs still count.
+                if preferred_keywords(listing, search_config):
+                    rules = {**rules, "min_gesamt": 0}
+            reason = bildcheck.reject_reason(listing.ki, rules)
+            # Colours this search does not want (e.g. black Diesel), as seen by the AI
+            if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
+                reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
+            if not reason:
+                kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
+                if kw:
+                    reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
+    # Reseller analysis (authenticity, tag, defects, style, photos, profit).
+    # Never drops a listing when it fails; only a too small profit does.
+    if not reason and analyse.is_enabled(settings):
+        listing.analyse = analyse.analyse_listing(listing, settings)
+        reason = analyse.reject_reason(listing.analyse, settings)
+    return reason
 
 
 # Listings of one search checked at the same time (item page + AI check)
@@ -638,6 +630,7 @@ LISTING_WORKERS = 3
 def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
                     search_config: dict, settings: dict | None, max_age_hours,
                     seen: set[str], seen_file: str, tg_config: dict) -> bool:
+    settings = settings or {}
     if not listing.hot:
         # Item page: upload time, shipping price, seller rating.
         # Without it the age is unknown, so the listing is never sent blind.
@@ -647,7 +640,7 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         if listing.age_hours is None:
             listing.age_hours = est_age  # upload time missing on the page
 
-        reason = _detail_reject_reason(listing, search_config, settings or {}, max_age_hours)
+        reason = _detail_reject_reason(listing, search_config, settings, max_age_hours)
         if reason:
             _skipped(listing, reason)
             return False
@@ -657,11 +650,8 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         _skipped(listing, f"Gesperrter Verkäufer '{listing.seller_name}'")
         return False
 
-    # Reseller analysis (authenticity, tag, defects, style, photos, profit).
-    # Never drops a listing when it fails; only a too small profit does.
-    if not listing.hot and analyse.is_enabled(settings or {}):
-        listing.analyse = analyse.analyse_listing(listing, settings or {})
-        reason = analyse.reject_reason(listing.analyse, settings or {})
+    if not listing.hot:
+        reason = _ai_reject_reason(listing, search_config, settings)
         if reason:
             _skipped(listing, reason)
             return False
@@ -677,24 +667,23 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
     logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
                 + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
     # Telegram and/or the app's "Funde" tab (bot/funde.py)
-    if funde.notify(tg_config, listing, name, settings or {}):
-        with _seen_lock:
-            _sent_times.append(time.time())
-            if listing.listing_id in _sale_watch:
-                _sale_watch[listing.listing_id]["gesendet"] = True
-                _sale_watch_sync(save=True)
-            # Saved right away, not only when the cycle is done: if the bot
-            # is stopped in between (e.g. restarted by the auto-updater),
-            # the listing must not be sent a second time.
-            save_seen_listings(seen_file, seen)
-        return True
-    else:
+    if not funde.notify(tg_config, listing, name, settings):
         # Nobody got it (Telegram not reachable): release the reservation
         # so the listing is sent in a later cycle instead of being lost.
         with _seen_lock:
             seen.discard(listing.listing_id)
         _retry_next_cycle(listing.listing_id, key, seen, "notification not delivered")
         return False
+    with _seen_lock:
+        # Saved right away, not only when the cycle is done: if the bot
+        # is stopped in between (e.g. restarted by the auto-updater),
+        # the listing must not be sent a second time.
+        save_seen_listings(seen_file, seen)
+        _sent_times.append(time.time())
+        if listing.listing_id in _sale_watch:
+            _sale_watch[listing.listing_id]["gesendet"] = True
+            _sale_watch_sync(save=True)
+    return True
 
 
 # Runs one search cycle for a single search config entry.
@@ -713,6 +702,7 @@ def check_search(
     max_age_hours: float = 5,
     newest_id: int | None = None,
     settings: dict | None = None,
+    prefetched: list | None = None,
 ) -> bool | None:
     name = search_name(search_config)
 
@@ -743,7 +733,12 @@ def check_search(
             return None
         if page > 0:
             time.sleep(1)
-        page_listings = fetch_listings(search_config, page)
+        if page == 0 and prefetched is not None and not first_run:
+            page_listings = prefetched  # this search's share of a shared request
+        else:
+            page_listings = fetch_listings(search_config, page)
+            if page == 0:
+                _learn_brand(search_config, page_listings)
         if page_listings is None and page == 0:
             # Vinted not reachable: nothing is marked (a first run stays a
             # first run), the search is simply repeated next cycle.
@@ -923,11 +918,64 @@ def _report_vinted_health(tg_config: dict, results: list) -> None:
         _blind["alerted"] = True
 
 
+# Searches that differ only in brand and price share one catalog request, so
+# Vinted can be asked more often for the same load. Vinted's list shows the
+# brand's name, not its id: the name is learned from the search's own request
+# (its first cycle), then its listings are picked out of the shared page.
+_brand_names: dict[str, str] = {}  # brand id -> lowercased name as Vinted shows it
+
+
+def _learn_brand(search: dict, listings) -> None:
+    ids = search.get("brand_ids") or []
+    names = Counter(l.brand.strip().lower() for l in listings or [] if l.brand)
+    if len(ids) == 1 and names:
+        _brand_names[str(ids[0])] = names.most_common(1)[0][0]
+
+
+# Everything of a search's request except brand and price
+def _group_key(search: dict) -> str:
+    return json.dumps({"query": (search.get("query") or "").strip().lower(),
+                       **{k: sorted(search.get(k) or []) for k in LIST_FILTERS if k != "brand_ids"}},
+                      sort_keys=True)
+
+
+# One request for several searches: all their brands, the widest price range.
+def _shared_search(members: list[dict]) -> dict:
+    return {**members[0], "name": " + ".join(search_name(m) for m in members),
+            "brand_ids": sorted({i for m in members for i in m["brand_ids"]}),
+            "min_price": min(m.get("min_price") or 0 for m in members),
+            "max_price": 0 if any(not m.get("max_price") for m in members)
+            else max(m["max_price"] for m in members)}
+
+
+# A search's own listings from a shared page: its brands, its price range.
+def _own_listings(search: dict, listings: list) -> list:
+    names = {_brand_names[str(i)] for i in search["brand_ids"]}
+    low, high = search.get("min_price") or 0, search.get("max_price") or 0
+    return [l for l in listings if l.brand.strip().lower() in names
+            and (l.price is None or (l.price >= low and (not high or l.price <= high)))]
+
+
+# Newest listing ID on Vinted, the reference for age estimates. Refreshed once a
+# minute, not every cycle: one request less per cycle.
+# shortcut: ages come out up to a minute too young, fine against a limit in hours.
+NEWEST_ID_REFRESH_SECONDS = 60
+_newest = {"id": None, "at": 0.0}  # only touched by the cycle thread
+
+
+def _newest_listing_id() -> int | None:
+    if time.time() - _newest["at"] > NEWEST_ID_REFRESH_SECONDS:
+        newest = fetch_newest_listing_id()
+        if newest:
+            _newest.update(id=newest, at=time.time())
+    return _newest["id"]
+
+
 # Runs all enabled searches from config in parallel using a thread pool.
 def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
     tg_config = config.get("telegram", {})
     settings = config.get("settings", {})
-    seen_file = settings.get("seen_listings_file", "seen_listings.json")
+    seen_file = settings.get("seen_listings_file", SEEN_FILE)
     max_workers = settings.get("max_workers", 3)
     max_age_hours = settings.get("max_listing_age_hours", 5)
 
@@ -940,14 +988,29 @@ def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
         })
 
     active_searches = [s for s in config.get("searches", []) if s.get("enabled", True)]
-    # Reference for listing age estimates, fetched once per cycle
-    newest_id = fetch_newest_listing_id() if active_searches else None
+    newest_id = _newest_listing_id() if active_searches else None
+
+    # Searches already initialised whose brands are known share requests
+    groups: dict[str, list] = {}
+    with _seen_lock:
+        for s in active_searches:
+            ids = [str(i) for i in s.get("brand_ids") or []]
+            if ids and all(i in _brand_names for i in ids) and _init_key(search_name(s)) in seen:
+                groups.setdefault(_group_key(s), []).append(s)
+    fetcher = ThreadPoolExecutor(max_workers=4, thread_name_prefix="fetch")
+    shared = {}  # id(search) -> Future of its group's page
+    for members in groups.values():
+        if len(members) > 1:
+            future = fetcher.submit(fetch_listings, _shared_search(members))
+            shared.update({id(m): future for m in members})
 
     def _run(search):
         try:
+            page = shared[id(search)].result() if id(search) in shared else None
             return check_search(
                 search, seen, tg_config, seen_file, stop_event,
                 max_age_hours, newest_id, settings,
+                prefetched=_own_listings(search, page) if page is not None else None,
             )
         except Exception as e:
             logger.error(
@@ -965,6 +1028,7 @@ def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
                 logger.error(f"Thread for '{name}' raised: {future.exception()}")
             else:
                 results.append(future.result())
+    fetcher.shutdown()
 
     # Once per cycle, not per search: the file holds every seen ID. Also when
     # stopping, so the listings checked so far aren't checked again.

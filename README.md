@@ -45,11 +45,11 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
 
 ### 3. config.json anpassen
 
-Beim ersten Start wird `config.json` aus `config.example.json` erstellt (sie ist gitignored, weil der Bot sie selbst ändert).
+Beim ersten Start wird eine leere `config.json` (`{"settings": {}}`) angelegt (sie ist gitignored, weil der Bot sie selbst ändert).
 
-**Gemeinsame Einstellungen:** `einstellungen.json` (im Repo) enthält die Suchen und Regeln, die für alle Bots gelten (PC und Pi). Eine Änderung daran erreicht nach dem Push auf `main` jeden Bot. `config.json` enthält nur, was auf diesem Gerät anders ist (z. B. `port`, `funde_in_app`, eine lokal abgeschaltete Suche) und hat bei jedem Wert Vorrang. Änderungen über Dashboard oder Telegram landen in `config.json`, nur die Abweichung wird gespeichert. Ohne `einstellungen.json` gilt allein `config.json`.
+**Gemeinsame Einstellungen:** `einstellungen.json` (im Repo) enthält die Suchen und Regeln, die für alle Bots gelten (PC und Pi). Eine Änderung daran erreicht nach dem Push auf `main` jeden Bot. `config.json` enthält nur, was auf diesem Gerät anders ist (z. B. `port`, `funde_in_app`, eine lokal abgeschaltete Suche) und hat bei jedem Wert Vorrang. Änderungen über Dashboard oder Telegram landen in `config.json`, nur die Abweichung wird gespeichert.
 
-`config.json` enthält alle Suchen und allgemeinen Einstellungen. Enthalten ist nur eine deaktivierte Beispielsuche — Suchen lassen sich auch direkt im Dashboard anlegen.
+Aufbau beider Dateien (Suchen lassen sich auch direkt im Dashboard oder per Vinted-Link in Telegram anlegen):
 
 ```json
 {
@@ -119,6 +119,7 @@ python server.py
 | ------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------- |
 | `check_interval_minutes`  | Prüfintervall in Minuten (mindestens 1)                                                          | `2`                       |
 | `max_listing_age_hours`   | Nur Inserate melden, die höchstens so viele Stunden alt sind (0 = kein Limit)                    | `5`                       |
+| `ruhezeit`                | Keine Suchen in diesen Stunden, z. B. `[2, 7]` = 2:00 bis 6:59 (spart KI-Kontingent; `[]` = aus) | `[]`                      |
 | `max_workers`             | Parallele Such-Threads                                                                           | `3`                       |
 | `seen_listings_file`      | Pfad zur Datei mit bereits gesehenen IDs                                                         | `data/seen_listings.json` |
 | `log_file`                | Pfad zur Logdatei (wird bei 5 MB rotiert, 3 alte Dateien bleiben)                                | `logs/bot.log`            |
@@ -134,16 +135,14 @@ python server.py
 | `ziel_pro_stunde`         | Automatische Strenge: Wie viele Meldungen pro Stunde gewünscht sind. Alle 10 Minuten wird `min_gesamt` um 0,5 erhöht (zu viele) oder gesenkt (zu wenige). Der aktuelle Wert steht in `data/auto_strenge.json`. `0` = aus | `0` |
 | `min_gesamt_untergrenze`  | Tiefster Wert, auf den die automatische Strenge `min_gesamt` senkt | `2` |
 | `min_gesamt_obergrenze`   | Höchster Wert, auf den die automatische Strenge `min_gesamt` hebt | `9.5` |
-| `vintage_shop_min_reviews` | Verkäufer mit „vint“ im Namen (vintage, totorevint …) und mehr als so vielen Bewertungen gelten als Reseller (0 = aus) | `100` |
+| `verkaeufer_name_woerter` | Steht eines dieser Wörter im Verkäufernamen (z. B. „vintagestore“, „totorevint“, „retro_finds“, „friperie_lea“), gilt er als Reseller. „vinted“ im Namen zählt nicht | `["vint", "retro", "thrift", "frip", "archive", "resell", "secondhand", "2ndhand"]` |
 | `max_emojis`              | Ab so vielen Emojis in Titel + Beschreibung gilt ein Inserat als Reseller (0 = aus). Die KI sortiert außerdem Inserate aus, deren Titelbild das Teil getragen zeigt | `5` |
-| `haeufige_uploads_filtern` | Verkäufer mit dem Vinted-Abzeichen „Häufige Uploads“ (lädt regelmäßig mindestens 5 Artikel hoch) gelten als Reseller und werden nicht gemeldet. Ebenso immer: Rabatt für Follower in Titel/Beschreibung, und (KI) Titelbild auf reinweißem Hintergrund | `false` |
+| Immer aktiv | Rabatt für Follower in Titel/Beschreibung = Reseller; die KI sortiert Titelbilder auf reinweißem Hintergrund aus | |
 | `verkaeufer_gesperrt` | Verkäufernamen, deren Inserate nie gemeldet werden (z. B. erkannte Reseller). Zusätzlich gilt die Liste in `data/gesperrte_verkaeufer.json`, die im laufenden Betrieb ergänzt werden kann (ohne Neustart) | `["val35140"]` |
 | `schnell_verkauft_minuten` | Jedes frische Inserat der Suchen (ohne weitere Regeln) wird nach so vielen Minuten nochmal geprüft; ist es dann verkauft, kommt eine kurze 💨-Meldung. Zum Lernen, was schnell weggeht. `0` = aus | `0` |
-| `white_background_share` | Titelbild auf reinem Weiß (freigestelltes Produktfoto) = Reseller: Ist mindestens dieser Anteil des Bildrands flach weiß, wird das Inserat nicht gemeldet (0 = aus; pro Suche erlauben mit `"allow_white_background": true`). Braucht Pillow | `0.6` |
-| `seller_max_items` / `seller_max_same_brand` | Verkäufer mit so vielen aktiven Artikeln insgesamt bzw. so vielen Artikeln der gleichen Marke wie das Inserat (unter seinen neuesten 96) gelten als Reseller und werden nicht gemeldet (0 = aus; pro Suche erlauben mit `"allow_business": true`). Wird nur für Inserate abgefragt, die alle anderen Filter bestanden haben, und 6 h pro Verkäufer zwischengespeichert. Ist der Kleiderschrank nicht abrufbar, wird das Inserat trotzdem gemeldet | `40` / `5` |
 | `price_tolerance_eur`     | So viele Euro darf der Gesamtpreis inkl. Käuferschutz und Versand über `max_price` liegen | `0` |
 | `nur_artikelpreis`        | `true`: Nur der Preis des Verkäufers zählt für `max_price`, Versand und Käuferschutz werden ignoriert (dann gilt `price_tolerance_eur` nicht) | `false` |
-| `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/` | `true` |
+| `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/`. Ist das Tageskontingent des Modells (`gemini.model`, Standard `gemini-flash-lite-latest`) aufgebraucht, nimmt der Bot `gemini-3.1-flash-lite` mit eigenem Kontingent (anderes per `gemini.fallback_model`, `""` = keins) | `true` |
 | `autostart`               | Bot nach Neustart des Servers automatisch starten                                                | `true`                    |
 
 ---
@@ -160,7 +159,7 @@ pip install -r requirements-app.txt
 powershell -ExecutionPolicy Bypass -File deploy\windows\verknuepfung_erstellen.ps1
 ```
 
-Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskleiste anheften*. Ein Klick startet den Bot unsichtbar im Hintergrund (falls er nicht schon läuft) und öffnet die Zentrale als eigenes Fenster. Log des Hintergrundprozesses: `logs/server_konsole.log`. Beim Start holt sich die App automatisch den neuesten App-Code (Branch `claude/project-thread-98uep6`, eigene lokale Änderungen bleiben, bei Konflikten startet der alte Stand), installiert bei Bedarf Pakete nach und startet den Bot neu. Log: `logs/app_update.log`.
+Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskleiste anheften*. Ein Klick startet den Bot unsichtbar im Hintergrund (falls er nicht schon läuft) und öffnet die Zentrale als eigenes Fenster. Log des Hintergrundprozesses: `logs/server_konsole.log`. Beim Start holt sich die App automatisch den neuesten Code von `main` (derselbe Stand wie auf dem Pi; eigene lokale Änderungen bleiben, bei Konflikten oder wenn `selftest.py` fehlschlägt startet der alte Stand), installiert bei Bedarf Pakete nach und startet den Bot neu. Log: `logs/app_update.log`.
 
 **config.json → `settings`:**
 
@@ -192,7 +191,7 @@ Daten liegen in `data/zentrale/` (`zentrale.json`, `fotos/`, `thumbs/`, nicht in
 Der Bot läuft auf dem Pi in `~/VintedSniperBot` als systemd-Dienst `vintedbot` (Port 5001). Die Dateien in `deploy/` sind die Vorlagen dafür.
 
 - **Automatische Updates:** `vintedbot-update.timer` startet alle 5 Minuten `deploy/update.sh`. Gibt es neue Commits auf `main`, holt das Skript sie (`git reset --hard origin/main`), installiert bei geänderter `requirements.txt` die Pakete neu und startet den Bot neu. Der zuletzt vollständig ausgerollte Commit steht in `data/deployed_commit` — schlägt die Paketinstallation oder der Neustart fehl, wird das Update beim nächsten Lauf wiederholt. Also einfach pushen — spätestens 5 Minuten später läuft der neue Stand auf dem Pi.
-- **Nicht im Repo, bleiben lokal:** `config.json` (wird beim ersten Start aus `config.example.json` erstellt und danach vom Bot selbst geändert), `credentials.json`, `data/`, `logs/`. Direkte Änderungen an anderen Dateien auf dem Pi werden beim nächsten Update überschrieben.
+- **Nicht im Repo, bleiben lokal:** `config.json` (wird beim ersten Start leer angelegt und danach vom Bot selbst geändert), `credentials.json`, `data/`, `logs/`. Direkte Änderungen an anderen Dateien auf dem Pi werden beim nächsten Update überschrieben.
 - Zugriff auf das private Repo über einen Deploy-Key (nur Lesen) in `~/.ssh/vintedbot_deploy`.
 
 ```bash
@@ -210,6 +209,7 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 - Vinted zeigt in den Suchergebnissen kein Einstelldatum. Deshalb gilt: **Der erste Durchlauf einer neuen Suche markiert alle aktuell vorhandenen Inserate als gesehen**, ohne Benachrichtigung. Ab dem zweiten Durchlauf werden nur Inserate gemeldet, die neu dazugekommen sind.
 - Alle Suchen laufen **parallel** (Thread Pool mit `max_workers` Threads).
 - Für Inserate, die die Filter bestehen, lädt der Bot zusätzlich die Inseratsseite: Hochladezeit, Versandpreis und Verkäuferbewertung. Zu alte Inserate (z.B. nach einer Preissenkung wieder aufgetaucht) und ein Gesamtpreis über `max_price` werden dort aussortiert.
+- **Gemeinsame Abrufe:** Suchen, die sich nur in Marke und Preis unterscheiden (gleiche Kategorie, Größen, Farben, Zustände, Suchbegriff), teilen sich eine Vinted-Anfrage; die Treffer werden über den Markennamen und den eigenen Preisrahmen der Suche zugeordnet. Den Markennamen lernt der Bot im ersten Durchlauf jeder Suche aus ihrer eigenen Anfrage. So kann der Bot bei gleicher Last öfter nachsehen.
 - Benachrichtigungen werden als Telegram-Nachricht mit Bild versendet; schlägt das fehl, nur als Text.
 - `data/seen_listings.json` speichert pro Suche, welche Inserate schon geprüft wurden, und welche schon gemeldet wurden (keine doppelten Meldungen). Einträge älter als 7 Tage werden beim Start bereinigt. Neue Treffer werden sofort nach dem Senden gespeichert, damit ein Neustart (z.B. durch das Auto-Update) keine doppelten Meldungen erzeugt; scheitert das Senden an alle Empfänger, wird es im nächsten Durchlauf erneut versucht (max. 3×).
 
@@ -220,8 +220,8 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 ```
 VintedResellingBot/
 ├── server.py               — Flask-Webserver & Bot-Steuerung (Einstiegspunkt)
-├── config.example.json     — Vorlage für config.json (Suchen, Einstellungen)
-├── config.json             — Eigene Suchen & Einstellungen (gitignored, vom Bot geändert)
+├── einstellungen.json      — Gemeinsame Suchen & Regeln aller Bots
+├── config.json             — Lokale Abweichungen (gitignored, vom Bot geändert)
 ├── deploy/                 — systemd-Units & Auto-Updater für den Raspberry Pi
 ├── credentials.json        — Sensitive Zugangsdaten (gitignored)
 ├── requirements.txt        — Python-Abhängigkeiten

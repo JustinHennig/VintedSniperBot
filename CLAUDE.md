@@ -42,7 +42,7 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 ## Konfiguration und Secrets
 
 - `einstellungen.json` (im Repo) = gemeinsame Suchen und Regeln aller Bots. `load_config()` legt `config.json` darüber (lokal gewinnt, Suchen per Name); `config_without_credentials()` speichert nur die lokale Abweichung zurück. Dauerhafte Regeländerungen gehören in `einstellungen.json`.
-- `config.json` ist **gitignored**, wird beim ersten Start aus `config.example.json` erzeugt und vom Bot selbst geändert (Dashboard, Telegram-Befehle). Neue Einstellungen deshalb immer mit Default per `.get(...)` lesen und in `config.example.json` + README dokumentieren.
+- `config.json` ist **gitignored**, wird beim ersten Start leer (`{"settings": {}}`) angelegt und vom Bot selbst geändert (Dashboard, Telegram-Befehle). Neue Einstellungen deshalb immer mit Default per `.get(...)` lesen und im README dokumentieren (gemeinsamer Wert in `einstellungen.json`).
 - Secrets (`bot_token`, `chat_id`, GitHub-Token unter `github`, FlipTrack-Login unter `fliptrack`) gehören **nur** in `credentials.json` (gitignored). Den `github`-Block liest `bot/feedback.py`, den `fliptrack`-Block `bot/fliptrack.py` direkt aus der Datei, sie werden nie in die Config gemerged. `load_config()` merged sie in die Config; beim Zurückschreiben entfernt `config_without_credentials()` sie wieder. Wer neuen Code schreibt, der die Config speichert, muss diesen Weg benutzen (`_update_config` in `server.py`), sonst landen Tokens in `config.json`.
 - Niemals echte Tokens, Chat-IDs oder API-Keys committen.
 
