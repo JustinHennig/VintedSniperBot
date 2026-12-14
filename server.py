@@ -481,8 +481,11 @@ def _replied_listing(reply: dict) -> Optional[dict]:
     if not body:
         return None
     url = _ITEM_URL_RE.search(body)
+    lines = [l for l in body.splitlines() if l.strip()]
+    if lines[0].startswith(("🟧", "🟥")):  # HOT / quick-sale banner: title follows it
+        lines = lines[[i for i, l in enumerate(lines) if l.startswith(("🟧", "🟥"))][1] + 1:] or lines
     return {
-        "title": body.splitlines()[0],
+        "title": lines[0],
         "url": url.group(0) if url else "",
         "message": body,
     }

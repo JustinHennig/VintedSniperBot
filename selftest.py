@@ -186,4 +186,8 @@ _pl = '"id":12345678,"favourite_count":50,"id":7777777,"view_count":123,"favouri
 assert parse_counts(_pl, "7777777") == {"views": 123, "favs": 7, "closed": False}, parse_counts(_pl, "7777777")
 assert parse_counts(_pl, "1") == {"views": None, "favs": None, "closed": None}
 
+# Replies to a HOT / quick-sale note still find the listing title below the banner
+import server as _srv
+assert _srv._replied_listing({"text": "🟧🟧\n⚡ HOT\n🟧🟧\n\nLevis Jeans: 505\n💶 10 €"})["title"] == "Levis Jeans: 505"
+
 print("selftest OK")

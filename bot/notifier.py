@@ -174,9 +174,13 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
 
 
     if listing.hot:
-        lines[0] = f"⚡ {lines[0]}"
+        # Same eye-catching banner as the quick-sale note, in orange: act fast
         secs = f"{listing.age_hours * 3600:.0f} Sek." if listing.age_hours is not None else "der ersten Minute"
-        lines.append(f"⚡ HOT: {listing.favourite_count} Likes nach {secs} — sofort geschickt, ohne Regeln & KI")
+        lines[:0] = ["🟧🟧🟧🟧🟧🟧🟧🟧",
+                     "⚡⚡ HOT – SCHNELL SEIN ⚡⚡",
+                     f"❤️ {listing.favourite_count} Likes nach {secs}",
+                     "🏃 sofort geschickt, ohne Regeln & KI",
+                     "🟧🟧🟧🟧🟧🟧🟧🟧", ""]
     if listing.cheap:
         lines[0] = f"💸 {lines[0]}"
         lines.append("💸 Sehr günstig — ohne Regeln & KI geschickt")
