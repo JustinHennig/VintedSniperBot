@@ -39,12 +39,13 @@ DEFAULT_MODEL = "gemini-flash-lite-latest"
 FALLBACK_MODEL = "gemini-3.1-flash-lite"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-MAX_LISTING_PHOTOS = 3
+# Front (title photo) and, if there is one, the second photo — usually the back
+MAX_LISTING_PHOTOS = 2
 MAX_REFERENCE_PHOTOS = 16
 # Reference photos are shrunk to this size; the API works at low resolution anyway
 REFERENCE_MAX_SIDE = 768
-# Free tier allows only a few requests per minute: keep calls spaced out.
-# 4.5 s = 13 calls a minute, just under the free tier's 15.
+# Free tier allows only a few requests per minute, counted per model: calls
+# to each model are spaced out. 4.5 s = 13 calls a minute, just under 15.
 MIN_SECONDS_BETWEEN_CALLS = 4.5
 # A listing waits at most this long for its turn, then is sent without check:
 # the AI comes before the notification, so a long queue would delay it.
@@ -55,7 +56,7 @@ QUOTA_PAUSE_MINUTES = 2
 DAILY_QUOTA_PAUSE_MINUTES = 60
 
 _lock = Lock()  # guards _next_call, _paused_until and _day_used_up
-_next_call = 0.0
+_next_call: dict[str, float] = {}  # model -> next free call slot
 _paused_until: datetime | None = None
 _day_used_up: dict[str, datetime] = {}  # model -> when to try it again
 
@@ -264,7 +265,7 @@ def _reference_files(folder_name: str) -> list[Path]:
 # which picture is the listing's title photo.
 def _references(typ: str, n_item: int) -> tuple[list[dict], str]:
     good, bad = (_reference_files(f) for f in _REF_FOLDERS[typ])
-    text = (f"Bild 1-{n_item}: Fotos des zu prüfenden Inserats, Bild 1 ist das Titelbild.\n"
+    text = ("Bild 1: Titelbild (meist Vorderseite), Bild 2: weiteres Foto (meist Rückseite) des zu prüfenden Inserats.\n"
             if n_item > 1 else "Bild 1: einziges Foto (Titelbild) des zu prüfenden Inserats.\n")
     a = n_item + 1
     if good:
@@ -305,20 +306,25 @@ def _photo_part(url: str) -> dict | None:
     return {"inline_data": {"mime_type": mime, "data": base64.b64encode(r.content).decode()}}
 
 
-# Waits for the next free call slot. False if the slot is too far away or the
-# quota is used up — the caller then sends the listing without check.
-def _acquire_slot() -> bool:
-    global _next_call
+# Waits for the next free call slot of whichever model is free first (each
+# model has its own per-minute limit, so two models double the rate). Returns
+# that model, or None if every slot is too far away or the quota is used up —
+# the caller then sends the listing without check.
+def _acquire_slot() -> str | None:
+    models = _models(_gemini_credentials())
     with _lock:
         if _paused_until and datetime.now() < _paused_until:
-            return False
+            return None
+        today = datetime.now()
+        usable = [m for m in models if _day_used_up.get(m, today) <= today] or models
         now = time.monotonic()
-        start = max(now, _next_call)
+        model = min(usable, key=lambda m: _next_call.get(m, 0.0))
+        start = max(now, _next_call.get(model, 0.0))
         if start - now > MAX_WAIT_SECONDS:
-            return False
-        _next_call = start + MIN_SECONDS_BETWEEN_CALLS
+            return None
+        _next_call[model] = start + MIN_SECONDS_BETWEEN_CALLS
     time.sleep(max(0.0, start - time.monotonic()))
-    return True
+    return model
 
 
 def _models(creds: dict) -> list[str]:
@@ -330,9 +336,11 @@ def _models(creds: dict) -> list[str]:
 # Sends a generateContent request to the first model whose daily quota isn't
 # used up, moving on to the next one when it runs out. None on a quota error
 # (calls are then paused) — the caller goes on without AI.
-def generate(creds: dict, body: dict, timeout: int):
+def generate(creds: dict, body: dict, timeout: int, prefer: str | None = None):
     global _paused_until
     models = _models(creds)
+    if prefer in models:  # the model whose rate slot was reserved goes first
+        models = [prefer] + [m for m in models if m != prefer]
     for model in models:
         now = datetime.now()
         with _lock:
@@ -363,7 +371,8 @@ def check_listing(listing, typ: str) -> dict | None:
     photos = listing.photo_urls or ([listing.image_url] if listing.image_url else [])
     if not key or not photos:
         return None
-    if not _acquire_slot():
+    model = _acquire_slot()
+    if not model:
         logger.info(f"AI check skipped for {listing.listing_id}: rate limit / quota")
         return None
 
@@ -388,7 +397,7 @@ def check_listing(listing, typ: str) -> dict | None:
                 "mediaResolution": "MEDIA_RESOLUTION_LOW",
             },
         }
-        resp = generate(creds, body, timeout=60)
+        resp = generate(creds, body, timeout=60, prefer=model)
         if resp is None:
             return None
         if not resp.ok:

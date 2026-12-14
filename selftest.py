@@ -160,6 +160,11 @@ assert _bc.generate(_creds, {}, 5) is None and _bc._paused_until          # both
 _bc.requests.post = _real_post
 _bc._day_used_up.clear()
 _bc._paused_until = None
+# Two models: rate slots alternate between them instead of queueing on one
+_bc._gemini_credentials = lambda: {"api_key": "x", "model": "main", "fallback_model": "zweit"}
+_bc._next_call.clear()
+assert {_bc._acquire_slot(), _bc._acquire_slot()} == {"main", "zweit"}
+_bc._next_call.clear()
 
 # Malformed quiet hours must not raise (that would stop the bot loop)
 assert not _main.in_quiet_hours(["2:00", "7:00"], 3) and not _main.in_quiet_hours(None, 3) and not _main.in_quiet_hours([2], 3)
