@@ -548,7 +548,7 @@
     "hot_min_likes": 2,
     "hot_max_age_minutes": 1,
     "min_gesamt": 4,
-    "always_send_below_eur": 5,
+    "always_send_below_eur": 0,
     "keywords_blocked_jeans": [
       "boyfriend",
       "stretch",
