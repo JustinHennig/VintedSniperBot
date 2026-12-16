@@ -1,5 +1,6 @@
 # Telegram notification helpers: formats listing data and delivers messages
 # via the Telegram Bot API.
+import re
 import json
 import logging
 import threading
@@ -128,8 +129,14 @@ def _stars(rating: float) -> str:
 #   🚚 Versand ab 4,75 € · Gesamt ab 21,20 €
 #   🏷️ Diesel · Größe L · Sehr gut
 #   👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)
+# Sizes the user found too small to resell ("S", "EU 36", "W29 | DE 44" …)
+_SMALL_SIZE_RE = re.compile(r"^(?:XXS|XS|S|EU 3[0-6]|W2[0-9])\b")
+
+
 def format_listing_message(listing: Listing, search_name: str) -> str:
     lines = [f"{search_name}: {listing.title}"]
+    if _SMALL_SIZE_RE.match(listing.size or ""):
+        lines.append(f"⚠️⚠️ KLEIN: {listing.size} ⚠️⚠️")
     if listing.preferred:
         lines[0] = f"⭐ {lines[0]}"
         lines.append(f"⭐ Bevorzugt: {', '.join(listing.preferred)}")

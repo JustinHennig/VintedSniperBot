@@ -73,6 +73,11 @@ assert (item["title"], item["price"], item["brand"], item["size"], item["conditi
     ("Jean Diesel - taille L", 21.2, "Diesel", "L", 1, "https://www.vinted.de/items/9-jean"), item
 assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: louis · 5,0 (2 Bewertungen)", item["notes"]
 assert fliptrack.listing_from_message("Samba: Adidas Samba\n💶 4,00 €\n🏷️ Gut\nhttps://x")["price"] == 4.0
+# Small sizes get a warning line that the FlipTrack parser ignores
+_m = format_listing_message(Listing("11", "Jeans", 9.0, "https://x/11", "", size="W29 | DE 44"), "Levis")
+assert "⚠️⚠️ KLEIN: W29 | DE 44" in _m and fliptrack.listing_from_message(_m)["title"] == "Jeans", _m
+assert "KLEIN" not in format_listing_message(Listing("12", "J", 9.0, "u", "", size="W30 | DE 46"), "L")
+assert "KLEIN" not in format_listing_message(Listing("13", "J", 9.0, "u", "", size="M"), "L")
 # The AI analysis shows up in the message; its label line doesn't pass for the brand line
 _l = Listing("10", "Jeans", 10.0, "https://www.vinted.de/items/10", "", size="M")
 _l.analyse = {"gewinn_eur": 20.0, "wiederverkauf_eur": 35.0, "kosten_eur": 15.0, "modell": "Zavor",
