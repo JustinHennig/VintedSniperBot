@@ -90,6 +90,10 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
 - honeycombs: true, wenn Honeycomb-Falten (Waben-Effekt hinter den Knien) zu sehen sind
 - distressed: true bei Rissen, Löchern, Abnutzungen, ausgefransten Säumen
 - kontrastnaehte: true bei auffälligen, kontrastreichen Ziernähten oder Stickereien
+- denim_struktur: true, wenn man auf den Fotos die Struktur eines festen, echten Denims sieht: feine diagonale
+  Köper-Streifen, ungleichmäßige Slub-/Fadenstruktur oder leicht melierte Oberfläche (typisch Raw/Rigid Denim,
+  klassische 501). false bei glatter, gleichmäßig einfarbiger Oberfläche ohne sichtbare Struktur (typisch
+  Stretch-Jeans), auch wenn die Farbe dunkel ist.
 - fit: "baggy", "straight", "bootcut", "flared", "slim", "skinny" oder "unbekannt". "skinny": das Bein liegt am
   Unterschenkel eng an oder läuft zum Saum deutlich schmaler zu als am Knie (Röhre / Tapered-Slim). "straight" nur,
   wenn die Beinweite vom Knie bis zum Saum gleich bleibt und locker sitzt.
@@ -167,6 +171,7 @@ _SCHEMAS = {
             "honeycombs": {"type": "BOOLEAN"},
             "distressed": {"type": "BOOLEAN"},
             "kontrastnaehte": {"type": "BOOLEAN"},
+            "denim_struktur": {"type": "BOOLEAN"},
             "loecher": {"type": "STRING", "enum": ["keine", "klein", "mittel", "gross"]},
             "zu_kaputt": {"type": "BOOLEAN"},
             "etikett": {"type": "STRING"},
@@ -176,7 +181,7 @@ _SCHEMAS = {
             "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "loecher", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
+        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "denim_struktur", "loecher", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
     "jacke": {
         "type": "OBJECT",
@@ -460,7 +465,9 @@ def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | N
     min_wash = (settings or {}).get("min_waschung", 0)
     # Dark rinse and raw denim in a straight/bootcut fit are wanted despite their
     # low wash score (they sell fast); plain light/grey jeans still are not.
-    dark_straight = verdict.get("waschung") in ("dunkel", "raw") and verdict.get("fit") in ("straight", "bootcut")
+    # Only with visible denim structure: plain smooth dark stretch jeans don't sell.
+    dark_straight = (verdict.get("waschung") in ("dunkel", "raw") or verdict.get("farbe") == "schwarz") \
+        and verdict.get("fit") in ("straight", "bootcut") and verdict.get("denim_struktur") is not False
     # Wanted cuts sell fast even with a slightly weaker wash
     if verdict.get("fit") in ("flared", "bootcut", "baggy", "straight"):
         min_wash = (settings or {}).get("min_waschung_gute_form") or min_wash
