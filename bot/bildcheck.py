@@ -93,10 +93,13 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
 - fit: "baggy", "straight", "bootcut", "flared", "slim", "skinny" oder "unbekannt". "skinny": das Bein liegt am
   Unterschenkel eng an oder läuft zum Saum deutlich schmaler zu als am Knie (Röhre / Tapered-Slim). "straight" nur,
   wenn die Beinweite vom Knie bis zum Saum gleich bleibt und locker sitzt.
-- zu_kaputt: true NUR, wenn die Hose wirklich kaputt/zerstört wirkt: riesige Löcher oder Risse über große Teile
-  des Beins, abgeschnittene Beine, nachträglich eingesetzte Reißverschlüsse oder andere DIY-Umbauten.
-  Distressed-Optik, ein paar Löcher oder Risse, Abnutzung und ausgefranste Säume sind KEIN Grund für zu_kaputt –
-  das ist gewollter Y2K-Stil. Im Zweifel false.
+- loecher: Größe des GRÖSSTEN offenen Lochs/Risses (Stelle, durch die man Haut/Boden/Hintergrund sieht),
+  gemessen an der Beinbreite: "keine"; "klein" (kurzer Riss, kleines Loch, weiße Querfäden über Abrieb –
+  dezentes Vintage-Distressing); "mittel" (gut sichtbares Loch bis etwa ein Drittel der Beinbreite);
+  "gross" (Loch/Riss über etwa die halbe Beinbreite oder mehr, aufgerissenes Knie, herunterhängende
+  Stofflappen, oder viele mittlere Löcher über die ganze Hose verteilt).
+- zu_kaputt: true bei abgeschnittenen Beinen, nachträglich eingesetzten Reißverschlüssen oder anderen
+  DIY-Umbauten, oder wenn loecher "gross" ist.
 - studio_foto: true nur bei EINDEUTIGEN Shop-/Reseller-Merkmalen: Wasserzeichen oder Shop-Logo im Bild,
   Collagen mit Text/Grafiken, gestylte Outfit-Kombinationen mehrerer Kleidungsstücke zusammen, oder
   professionelles Studio-Setup (Softbox-Licht, Fotohintergrund-Papier mit Hohlkehle) bei ALLEN Fotos.
@@ -164,6 +167,7 @@ _SCHEMAS = {
             "honeycombs": {"type": "BOOLEAN"},
             "distressed": {"type": "BOOLEAN"},
             "kontrastnaehte": {"type": "BOOLEAN"},
+            "loecher": {"type": "STRING", "enum": ["keine", "klein", "mittel", "gross"]},
             "zu_kaputt": {"type": "BOOLEAN"},
             "etikett": {"type": "STRING"},
             "fit": {"type": "STRING", "enum": ["baggy", "straight", "bootcut", "flared", "slim", "skinny", "unbekannt"]},
@@ -172,7 +176,7 @@ _SCHEMAS = {
             "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
+        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "loecher", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
     "jacke": {
         "type": "OBJECT",
@@ -467,6 +471,8 @@ def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | N
     if verdict["typ"] == "jeans" and verdict.get("gesamt") is not None and verdict["gesamt"] < min_total:
         return (f"KI: Gesamt {verdict['gesamt']:g}/10 unter Minimum {min_total:g} "
                 f"(Waschung {verdict.get('y2k_score')}/10, Fit {verdict.get('fit')})")
+    if verdict["typ"] == "jeans" and verdict.get("loecher") == "gross":
+        return "KI: zu große Löcher/Risse"
     if verdict["typ"] == "jeans" and verdict.get("zu_kaputt"):
         return "KI: Jeans zu kaputt"
     if verdict["typ"] == "jeans" and verdict.get("farbe") == "andere":
