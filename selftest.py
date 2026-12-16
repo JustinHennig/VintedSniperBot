@@ -106,6 +106,11 @@ assert reject_reason({**_v, "waschung": "hell", "fit": "flared", "y2k_score": 3}
 from bot.scraper import _parse_description, count_hashtags, has_follower_discount
 _d = lambda text: Listing("9", "Jeans", 10.0, "", "", description=text)
 from bot.scraper import leg_opening_cm
+from bot.scraper import word_price_reason
+_w = {"max_preis_woerter": {"501": 8}}
+assert word_price_reason("levis 501 jeans", _w, 9.0) and word_price_reason("levis 501", _w, 8.0)
+assert word_price_reason("levis 501 jeans", _w, 7.5) is None
+assert word_price_reason("levis 5015 jeans", _w, 9.0) is None and word_price_reason("levis 505", _w, 9.0) is None
 assert leg_opening_cm(_d("Beinöffnung: 17 cm")) == 17
 assert leg_opening_cm(_d("leg opening 21,5cm")) == 21.5
 assert leg_opening_cm(_d("bas de jambe 16")) == 16

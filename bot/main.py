@@ -34,6 +34,7 @@ from bot.scraper import (
     LIST_FILTERS,
     blocked_keyword_in,
     leg_opening_cm,
+    word_price_reason,
     count_emojis,
     has_follower_discount,
     count_hashtags,
@@ -573,6 +574,9 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
     kw = blocked_keyword_in(listing.description, search_config)
     if kw:
         return f"Gesperrtes Keyword in Beschreibung: '{kw}'"
+    reason = word_price_reason(listing.description, search_config, listing.price)
+    if reason:
+        return f"{reason} (Beschreibung)"
     max_emojis = settings.get("max_emojis", 5)
     if max_emojis and (n := count_emojis(listing)) >= max_emojis:
         return f"Reseller ({n} Emojis)"

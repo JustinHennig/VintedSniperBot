@@ -207,6 +207,7 @@
     {
       "name": "Levis Jeans",
       "ohne_print_vorne": true,
+      "max_preis_woerter": {"501": 8},
       "query": "",
       "min_price": 0,
       "max_price": 12,

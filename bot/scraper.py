@@ -679,6 +679,16 @@ def _keyword_in(kw: str, text: str) -> bool:
     return re.search(_keyword_pattern(kw), text) is not None
 
 
+# Lower price cap for certain words, e.g. {"501": 8}: a 501 only below 8 €.
+# Returns the reject reason or None.
+def word_price_reason(text: str, search_config: dict, price) -> str | None:
+    text = (text or "").lower()
+    for kw, cap in (search_config.get("max_preis_woerter") or {}).items():
+        if price is not None and price >= cap and _keyword_in(kw.strip().lower(), text):
+            return f"'{kw}' nur unter {cap:g}€ (Preis {price:.2f}€)"
+    return None
+
+
 # Checks whether a listing matches the configured criteria: price range,
 # required keywords and blocked keywords (per search) in title/brand.
 # Returns (is_good, reason_string).
@@ -701,6 +711,10 @@ def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
 
     if min_price and listing.price < min_price:
         return False, f"Preis {listing.price:.2f}€ zu niedrig (Min: {min_price}€)"
+
+    reason = word_price_reason(text, search_config, listing.price)
+    if reason:
+        return False, reason
 
     for kw in keywords_required:
         if not _keyword_in(kw, text):
