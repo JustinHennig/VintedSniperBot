@@ -739,6 +739,10 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
     message = update.get("message", {})
     chat_id = str(message.get("chat", {}).get("id", ""))
     text = (message.get("text") or "").strip().lower()
+    # Telegram turns "/deaktivieren x" into a bot command: same as without the slash
+    # ("/start" and "/help" stay the help text, not resume).
+    if text.startswith("/") and text not in _HELP_WORDS:
+        text = re.sub(r"^/(\w+)(?:@\w+)?", r"\1", text)
 
     if not text:
         return
