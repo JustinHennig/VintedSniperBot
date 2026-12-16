@@ -90,6 +90,9 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
 - honeycombs: true, wenn Honeycomb-Falten (Waben-Effekt hinter den Knien) zu sehen sind
 - distressed: true bei Rissen, Löchern, Abnutzungen, ausgefransten Säumen
 - kontrastnaehte: true bei auffälligen, kontrastreichen Ziernähten oder Stickereien
+- print_vorne: true, wenn vorne auf der Hose ein großer aufgedruckter/aufgenähter Schriftzug, Logo-Print,
+  Grafik oder Patch zu sehen ist (z. B. großes "Levi's"-Logo auf dem Oberschenkel). Kleine Nieten, Nähte,
+  der rote Tab und das Lederpatch hinten am Bund zählen NICHT.
 - denim_struktur: true, wenn man auf den Fotos die Struktur eines festen, echten Denims sieht: feine diagonale
   Köper-Streifen, ungleichmäßige Slub-/Fadenstruktur oder leicht melierte Oberfläche (typisch Raw/Rigid Denim,
   klassische 501). false bei glatter, gleichmäßig einfarbiger Oberfläche ohne sichtbare Struktur (typisch
@@ -102,7 +105,7 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
   dezentes Vintage-Distressing); "mittel" (gut sichtbares Loch bis etwa ein Drittel der Beinbreite);
   "gross" (Loch/Riss über etwa die halbe Beinbreite oder mehr, aufgerissenes Knie, herunterhängende
   Stofflappen, oder viele mittlere Löcher über die ganze Hose verteilt).
-- zu_kaputt: true bei abgeschnittenen Beinen, nachträglich eingesetzten Reißverschlüssen oder anderen
+- zu_kaputt: true bei zu Shorts/Capri gekürzten Beinen (ein offener, ausgefranster Saum in voller Länge zählt NICHT), nachträglich eingesetzten Reißverschlüssen oder anderen
   DIY-Umbauten, oder wenn loecher "gross" ist.
 - studio_foto: true nur bei EINDEUTIGEN Shop-/Reseller-Merkmalen: Wasserzeichen oder Shop-Logo im Bild,
   Collagen mit Text/Grafiken, gestylte Outfit-Kombinationen mehrerer Kleidungsstücke zusammen, oder
@@ -172,6 +175,7 @@ _SCHEMAS = {
             "distressed": {"type": "BOOLEAN"},
             "kontrastnaehte": {"type": "BOOLEAN"},
             "denim_struktur": {"type": "BOOLEAN"},
+            "print_vorne": {"type": "BOOLEAN"},
             "loecher": {"type": "STRING", "enum": ["keine", "klein", "mittel", "gross"]},
             "zu_kaputt": {"type": "BOOLEAN"},
             "etikett": {"type": "STRING"},
@@ -181,7 +185,7 @@ _SCHEMAS = {
             "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "denim_struktur", "loecher", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
+        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "denim_struktur", "print_vorne", "loecher", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
     "jacke": {
         "type": "OBJECT",

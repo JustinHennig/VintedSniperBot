@@ -612,6 +612,9 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
             # Colours this search does not want (e.g. black Diesel), as seen by the AI
             if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
                 reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
+            # Searches like Levi's don't want big logo prints on the front
+            if not reason and search_config.get("ohne_print_vorne") and listing.ki.get("print_vorne"):
+                reason = "KI: Print vorne auf der Hose"
             if not reason:
                 kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
                 if kw:
