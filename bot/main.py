@@ -664,12 +664,10 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
 
     if not listing.hot:
         reason = _ai_reject_reason(listing, search_config, settings)
-        # AI didn't answer (quota, overload): try again next cycle, never send unchecked
+        # AI didn't answer (quota, overload): send anyway, marked as unchecked
         if not reason and listing.ki is None and bildcheck.is_enabled(settings) \
                 and bildcheck.item_type(search_config, listing):
-            if not _retry_next_cycle(listing.listing_id, key, seen, "AI check failed"):
-                _skipped(listing, "KI nicht erreichbar – ungeprüft nicht geschickt")
-            return False
+            listing.ungeprueft = True
         if reason:
             _skipped(listing, reason)
             return False

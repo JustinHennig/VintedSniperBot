@@ -78,6 +78,8 @@ _m = format_listing_message(Listing("11", "Jeans", 9.0, "https://x/11", "", size
 assert "⚠️⚠️ KLEIN: W29 | DE 44" in _m and fliptrack.listing_from_message(_m)["title"] == "Jeans", _m
 assert "KLEIN" not in format_listing_message(Listing("12", "J", 9.0, "u", "", size="W30 | DE 46"), "L")
 assert "KLEIN" not in format_listing_message(Listing("13", "J", 9.0, "u", "", size="M"), "L")
+assert "ungeprüft" in format_listing_message(Listing("14", "J", 9.0, "u", "", ungeprueft=True), "L")
+assert "ungeprüft" not in format_listing_message(Listing("15", "J", 9.0, "u", ""), "L")
 # The AI analysis shows up in the message; its label line doesn't pass for the brand line
 _l = Listing("10", "Jeans", 10.0, "https://www.vinted.de/items/10", "", size="M")
 _l.analyse = {"gewinn_eur": 20.0, "wiederverkauf_eur": 35.0, "kosten_eur": 15.0, "modell": "Zavor",

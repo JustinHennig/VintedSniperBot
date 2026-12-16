@@ -116,6 +116,7 @@ class Listing:
     cheap: bool = False  # Below settings.always_send_below_eur: sent without rules
     # Set by the bot loop: AI photo check verdict (None = not checked)
     ki: Optional[dict] = None
+    ungeprueft: bool = False  # AI check wanted but AI didn't answer
 
 
 # ---------------------------------------------------------------------------
