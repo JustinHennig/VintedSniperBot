@@ -191,6 +191,8 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
     if listing.cheap:
         lines[0] = f"💸 {lines[0]}"
         lines.append("💸 Sehr günstig — ohne Regeln & KI geschickt")
+    if listing.ungeprueft:
+        lines.append("⚠️ ungeprüft – KI nicht erreichbar")
     lines.extend(ki_lines(listing.ki))
     lines.extend(analyse.format_lines(getattr(listing, "analyse", None)))
     if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
