@@ -689,6 +689,17 @@ def _telegram_poll_loop() -> None:
                 logger.exception(f"Failed to handle Telegram update {update.get('update_id')}")
 
 
+# A command typed on the website's Snipebot page: handled as if the first
+# recipient (the owner) had written it in Telegram, so the reply lands there too.
+def _website_text(text: str) -> None:
+    tg_config = _config.get("telegram", {})
+    chats = configured_chat_ids(tg_config)
+    if not tg_config.get("bot_token") or not chats:
+        return
+    update = {"message": {"chat": {"id": chats[0]}, "text": text, "from": {"first_name": "Website"}}}
+    _handle_update(tg_config["bot_token"], update, set(chats))
+
+
 # Creates a search from a Vinted catalog link sent via Telegram and saves it
 # to config.json. Text around the link becomes the search name
 # ("Samba LT https://…"); without it the search text is used. Returns the reply.
@@ -887,6 +898,9 @@ if __name__ == "__main__":
         logger.info("Nur-App mode (credentials.json telegram_konto): no own bot, no Telegram polling")
     else:
         threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
+        # Snipebot page of the reseller website: chat copy + commands/👍👎 typed there
+        from bot import website
+        website.start(_website_text, lambda lid, vote: bewertung.save_vote(lid, vote, "website"))
     # Suggestions whose GitHub issue couldn't be created before the restart
     threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()
 
