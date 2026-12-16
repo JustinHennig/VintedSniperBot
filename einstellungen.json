@@ -581,7 +581,7 @@
       "chinos",
       "cargo"
     ],
-    "ziel_pro_stunde": 50,
+    "ziel_pro_stunde": 20,
     "min_gesamt_untergrenze": 4,
     "min_gesamt_obergrenze": 9.5,
     "nur_artikelpreis": true,

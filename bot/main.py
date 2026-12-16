@@ -530,7 +530,7 @@ MAX_PAGES = 2
 
 # Puts a listing back into next cycle's queue after a transient failure (item
 # page not loadable, Telegram not reachable) — at most MAX_ATTEMPTS times.
-def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> None:
+def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> bool:
     with _seen_lock:
         failures = _attempt_failures.get(listing_id, 0) + 1
         retry = failures < MAX_ATTEMPTS
@@ -543,6 +543,7 @@ def _retry_next_cycle(listing_id: str, key: str, seen: set[str], what: str) -> N
         logger.info(f"Listing {listing_id}: {what} — retry next cycle ({failures}/{MAX_ATTEMPTS})")
     else:
         logger.info(f"Skipped listing {listing_id}: {what} after {MAX_ATTEMPTS} attempts")
+    return retry
 
 
 # Reason to drop a listing once its item page is loaded — age,
@@ -663,6 +664,12 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
 
     if not listing.hot:
         reason = _ai_reject_reason(listing, search_config, settings)
+        # AI didn't answer (quota, overload): try again next cycle, never send unchecked
+        if not reason and listing.ki is None and bildcheck.is_enabled(settings) \
+                and bildcheck.item_type(search_config, listing):
+            if not _retry_next_cycle(listing.listing_id, key, seen, "AI check failed"):
+                _skipped(listing, "KI nicht erreichbar – ungeprüft nicht geschickt")
+            return False
         if reason:
             _skipped(listing, reason)
             return False

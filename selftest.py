@@ -100,6 +100,8 @@ assert reject_reason({**_v, "waschung": "dunkel", "denim_struktur": True}, {"min
 _r = {"min_waschung": 5, "min_waschung_gute_form": 4, "min_gesamt": 0}
 assert reject_reason({**_v, "waschung": "mittel", "fit": "flared", "y2k_score": 4}, _r) is None
 assert reject_reason({**_v, "waschung": "mittel", "fit": "slim", "y2k_score": 4}, _r)
+assert reject_reason({**_v, "waschung": "mittel", "fit": "straight", "y2k_score": 4}, _r)
+assert reject_reason({**_v, "waschung": "mittel", "fit": "straight", "y2k_score": 5}, _r) is None
 assert reject_reason({**_v, "waschung": "hell", "fit": "flared", "y2k_score": 3}, _r)
 
 # Reseller signs: follower discounts in any language, but not "100% Baumwolle"
