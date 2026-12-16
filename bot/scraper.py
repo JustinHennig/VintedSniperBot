@@ -509,6 +509,20 @@ def has_follower_discount(listing: Listing) -> bool:
     return _FOLLOWER_DISCOUNT_RE.search(f"{listing.title}\n{listing.description}") is not None
 
 
+# Leg opening in cm if the seller states it ("Beinöffnung: 17 cm",
+# "leg opening 16", "bas de jambe 17,5cm"), else None. Narrow = skinny cut.
+_LEG_OPENING_RE = re.compile(
+    r"(?:beinöffnung|beinoeffnung|beinweite|saumweite|fußweite|fussweite|leg opening|leg width|hem width"
+    r"|ouverture (?:de |du )?(?:la )?jambe|bas de jambe|largeur (?:en |du )?bas|fondo gamba|larghezza fondo"
+    r"|apertura (?:del )?fondo|pijpwijdte|anchura bajo|bajo de pierna)[^\d\n]{0,15}(\d{1,2}(?:[.,]\d)?)",
+    re.IGNORECASE)
+
+
+def leg_opening_cm(listing: Listing) -> float | None:
+    m = _LEG_OPENING_RE.search(f"{listing.title}\n{listing.description}")
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
 # Photo URLs (800 px) of the item page's own "photos" array, main photo first.
 # Only decorates the AI check: an unparsable block gives an empty list.
 def _parse_photos(payload: str) -> list[str]:

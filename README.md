@@ -132,6 +132,7 @@ python server.py
 | `min_gesamt`              | Jeans unter dieser Gesamtnote (0-10) werden nicht gemeldet. Gesamt = Waschung (KI, halb gewichtet, hochskaliert) + Schnitt (Straight/Baggy/Bootcut/Flared voll, Slim halb) + Preis im Verhältnis zu `max_price` | `7.5` |
 | `min_waschung`            | Jeans mit KI-Waschungsnote darunter werden nie gemeldet, auch nicht bei ⭐-Modellen (keine sichtbare Waschung = höchstens 3). `0` = aus | `0` |
 | `min_waschung_gute_form`  | Niedrigere Mindest-Waschung für gefragte Schnitte (Flared, Bootcut, Baggy, gerade). `0` = wie `min_waschung` | `0` |
+| `min_beinoeffnung_cm`     | Hosen, deren Beinöffnung laut Beschreibung kleiner ist, werden ohne KI aussortiert (enger Schnitt). `0` = aus | `18` |
 | `ziel_pro_stunde`         | Automatische Strenge: Wie viele Meldungen pro Stunde gewünscht sind. Alle 10 Minuten wird `min_gesamt` um 0,5 erhöht (zu viele) oder gesenkt (zu wenige). Der aktuelle Wert steht in `data/auto_strenge.json`. `0` = aus | `0` |
 | `min_gesamt_untergrenze`  | Tiefster Wert, auf den die automatische Strenge `min_gesamt` senkt | `2` |
 | `min_gesamt_obergrenze`   | Höchster Wert, auf den die automatische Strenge `min_gesamt` hebt | `9.5` |

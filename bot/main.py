@@ -33,6 +33,7 @@ from bot.scraper import (
     fetch_newest_listing_id,
     LIST_FILTERS,
     blocked_keyword_in,
+    leg_opening_cm,
     count_emojis,
     has_follower_discount,
     count_hashtags,
@@ -552,6 +553,9 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
                                       settings.get("nur_artikelpreis", False))
     if not good:
         return reason
+    min_leg = settings.get("min_beinoeffnung_cm", 18)
+    if min_leg and (leg := leg_opening_cm(listing)) is not None and leg < min_leg:
+        return f"Beinöffnung {leg:g} cm (Minimum {min_leg:g} cm)"
     if listing.cheap:
         return None
 

@@ -98,6 +98,11 @@ assert reject_reason({**_v, "waschung": "hell", "fit": "flared", "y2k_score": 3}
 # Reseller signs: follower discounts in any language, but not "100% Baumwolle"
 from bot.scraper import _parse_description, count_hashtags, has_follower_discount
 _d = lambda text: Listing("9", "Jeans", 10.0, "", "", description=text)
+from bot.scraper import leg_opening_cm
+assert leg_opening_cm(_d("Beinöffnung: 17 cm")) == 17
+assert leg_opening_cm(_d("leg opening 21,5cm")) == 21.5
+assert leg_opening_cm(_d("bas de jambe 16")) == 16
+assert leg_opening_cm(_d("Taille 40 cm, Länge 105 cm")) is None
 assert has_follower_discount(_d("-10 % für alle Follower"))
 assert has_follower_discount(_d("5% de réduction pour les abonnés"))
 assert has_follower_discount(_d("sconto 15% per chi mi segue"))
