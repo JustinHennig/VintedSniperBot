@@ -132,7 +132,7 @@ python server.py
 | `hot_stufen` | Weitere Hot-Stufen als `[Likes, Minuten]`, z. B. `[[3, 2]]` = auch 3 Likes in den ersten 2 Minuten gilt als hot | `[]` |
 | `min_gesamt`              | Jeans unter dieser Gesamtnote (0-10) werden nicht gemeldet. Gesamt = Waschung (KI, halb gewichtet, hochskaliert) + Schnitt (Straight/Baggy/Bootcut/Flared voll, Slim halb) + Preis im Verhältnis zu `max_price` | `7.5` |
 | `min_waschung`            | Jeans mit KI-Waschungsnote darunter werden nie gemeldet, auch nicht bei ⭐-Modellen (keine sichtbare Waschung = höchstens 3). `0` = aus | `0` |
-| `min_waschung_gute_form`  | Niedrigere Mindest-Waschung für gefragte Schnitte (Flared, Bootcut, Baggy). `0` = wie `min_waschung` | `0` |
+| `min_waschung_gute_form`  | Niedrigere Mindest-Waschung für gefragte Schnitte (Flared, Bootcut, Baggy, Straight mit mittlerer Waschung). `0` = wie `min_waschung` | `0` |
 | `min_beinoeffnung_cm`     | Hosen, deren Beinöffnung laut Beschreibung kleiner ist, werden ohne KI aussortiert (enger Schnitt). `0` = aus | `18` |
 | `ohne_print_vorne` (pro Suche) | KI sortiert Hosen mit großem Print/Logo vorne aus (z. B. Levi's) | aus |
 | `max_preis_woerter` (pro Suche) | Niedrigere Preisgrenze für bestimmte Wörter in Titel/Beschreibung, z. B. `{"501": 8}` = 501 nur unter 8 € | – |

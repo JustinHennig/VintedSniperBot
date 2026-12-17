@@ -486,8 +486,10 @@ def reject_reason(verdict: dict | None, settings: dict | None = None) -> str | N
     # Only with visible denim structure: plain smooth dark stretch jeans don't sell.
     dark_straight = (verdict.get("waschung") in ("dunkel", "raw") or verdict.get("farbe") == "schwarz") \
         and verdict.get("fit") in ("straight", "bootcut") and verdict.get("denim_struktur") is not False
-    # Wanted cuts sell fast even with a slightly weaker wash (plain straight ones don't)
-    if verdict.get("fit") in ("flared", "bootcut", "baggy"):
+    # Wanted cuts sell fast even with a slightly weaker wash; straight only with a
+    # medium wash (the prompt caps ordinary mid-blue fading at 4, yet those sell fast)
+    if verdict.get("fit") in ("flared", "bootcut", "baggy") \
+            or (verdict.get("fit") == "straight" and verdict.get("waschung") == "mittel"):
         min_wash = (settings or {}).get("min_waschung_gute_form") or min_wash
     if verdict["typ"] == "jeans" and min_wash and not dark_straight and verdict.get("y2k_score") is not None \
             and verdict["y2k_score"] < min_wash:
