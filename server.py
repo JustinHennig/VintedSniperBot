@@ -34,7 +34,7 @@ from bot.files import write_json
 from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import configured_chat_ids, is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
-from bot import bewertung, chatlog, funde
+from bot import bewertung, chatlog, funde, kauf
 from zentrale.web import bp as zentrale_bp
 
 app = Flask(
@@ -432,6 +432,7 @@ _COMMANDS_HELP = (
     "• start / weiter — deine Benachrichtigungen fortsetzen\n"
     "• status — aktueller Zustand\n"
     "• liste — alle Suchen mit Preis & Status\n"
+    "• aussortiert — die letzten 10 Inserate, die die KI aussortiert hat, mit Grund und Link\n"
     "• aktivieren <name> — Suche einschalten\n"
     "• deaktivieren <name> — Suche ausschalten\n"
     "• löschen <name> — Suche endgültig entfernen\n"
@@ -728,6 +729,9 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
     # 👍/👎 under a listing notification
     if bewertung.handle_update(token, update, allowed):
         return
+    # ⚡ Sofort kaufen, 💬 Preisvorschlag, 📏 Maße fragen (bot/kauf.py)
+    if kauf.handle_update(token, update, bewertung.sent_listing, lambda: _config.get("settings", {})):
+        return
     message = update.get("message", {})
     chat_id = str(message.get("chat", {}).get("id", ""))
     text = (message.get("text") or "").strip().lower()
@@ -793,6 +797,8 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
         send_telegram_message(reply_config, f"Deine Benachrichtigungen: {mine}\nSuche: {bot_str} (Intervall: {interval} Min.)")
     elif text == "liste":
         send_telegram_message(reply_config, _format_search_list())
+    elif text == "aussortiert":
+        send_telegram_message(reply_config, bewertung.rejected_text())
     elif text.startswith(("aktivieren ", "deaktivieren ")):
         enable = text.startswith("aktivieren ")
         name = text.split(maxsplit=1)[1].strip()

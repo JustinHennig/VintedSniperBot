@@ -1,6 +1,5 @@
 # Telegram notification helpers: formats listing data and delivers messages
 # via the Telegram Bot API.
-import re
 import json
 import logging
 import threading
@@ -8,14 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
-from bot import analyse, bewertung
+from bot import analyse, bewertung, kauf
 from bot.bildcheck import format_lines as ki_lines
 from bot.files import write_json
-from bot.scraper import Listing
+from bot.scraper import BASE_URL, Listing
 
 logger = logging.getLogger(__name__)
 
 TG_API_URL = "https://api.telegram.org/bot"
+# A find at or below this share of its search's typical price gets the 📉 deal line
+DEAL_RATIO = 0.75
 
 # Chat ids that paused their listing notifications via the Telegram "stop"
 # command. Pausing is per recipient: the search keeps running for everyone else.
@@ -126,14 +127,8 @@ def _stars(rating: float) -> str:
 #   🚚 Versand ab 4,75 € · Gesamt ab 21,20 €
 #   🏷️ Diesel · Größe L · Sehr gut
 #   👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)
-# Sizes the user found too small to resell ("S", "EU 36", "W29 | DE 44" …)
-_SMALL_SIZE_RE = re.compile(r"^(?:XXS|XS|S|EU 3[0-6]|W2[0-9])\b")
-
-
 def format_listing_message(listing: Listing, search_name: str) -> str:
     lines = [f"{search_name}: {listing.title}"]
-    if _SMALL_SIZE_RE.match(listing.size or ""):
-        lines.append(f"⚠️⚠️ KLEIN: {listing.size} ⚠️⚠️")
     if listing.preferred:
         lines[0] = f"⭐ {lines[0]}"
         lines.append(f"⭐ Bevorzugt: {', '.join(listing.preferred)}")
@@ -143,6 +138,11 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
         if listing.total_price is not None:
             price_line += f" (mit Käuferschutz {_eur(listing.total_price)})"
         lines.append(price_line)
+        # Deal badge without AI: well under what this search's finds usually cost
+        typical = bewertung.typical_price(search_name) if listing.price else None
+        if typical and listing.price <= typical * DEAL_RATIO:
+            lines.append(f"📉 {round((1 - listing.price / typical) * 100)} % unter dem üblichen Preis "
+                         f"dieser Suche ({_eur(typical)})")
     else:
         lines.append("💶 Preis unbekannt")
 
@@ -231,8 +231,13 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
-    # 👍/👎 row under each notification; taps are saved as feedback (bot/bewertung.py)
-    extra = {"reply_markup": {"inline_keyboard": [bewertung.buttons(listing.listing_id)]}}
+    # "Kaufen" opens Vinted's checkout for this item; with a Vinted login also
+    # instant buy, offer and question to the seller (bot/kauf.py). Own rows: a vote
+    # replaces only the 👍/👎 row; 👍/👎 taps are saved as feedback (bot/bewertung.py)
+    buy_link = [{"text": "🛒 Kaufen", "url": f"{BASE_URL}/transaction/buy/new?source_screen=item"
+                                            f"&transaction%5Bitem_id%5D={listing.listing_id}"}]
+    rows = [buy_link, *kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]
+    extra = {"reply_markup": {"inline_keyboard": rows}}
     bewertung.remember_sent(listing, search_name)
 
     missing = recipients

@@ -17,6 +17,8 @@ data/gesperrte_verkaeufer.json
 data/schnell_verkauft_watch.json
 data/bewertungen.json
 data/gesendet.json
+data/vinted_login.json
+data/aussortiert.json
 data/zentrale/
 data/funde/
 data/fotojobs/

@@ -265,8 +265,7 @@
         "chino",
         "chinos",
         "cargo",
-        "signature",
-        "511"
+        "signature"
       ],
       "enabled": true,
       "color_ids": [
@@ -537,6 +536,146 @@
         "hüftjeans",
         "vita bassa"
       ]
+    },
+    {
+      "name": "Rock Revival / Miss Me Jeans",
+      "query": "",
+      "min_price": 0,
+      "max_price": 30,
+      "brand_ids": [
+        267720,
+        35693
+      ],
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "size_ids": [
+        207,
+        1638,
+        208,
+        209,
+        210,
+        1636,
+        1637,
+        1639,
+        1640,
+        1641,
+        1642,
+        1643,
+        3,
+        4,
+        5,
+        6
+      ],
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "enabled": true
+    },
+    {
+      "name": "MET Laundry Project Jeans",
+      "query": "laundry project",
+      "keywords_any": [
+        "laundry"
+      ],
+      "min_price": 0,
+      "max_price": 30,
+      "brand_ids": [
+        18185
+      ],
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "size_ids": [
+        207,
+        1638,
+        208,
+        209,
+        210,
+        1636,
+        1637,
+        1639,
+        1640,
+        1641,
+        1642,
+        1643,
+        3,
+        4,
+        5,
+        6
+      ],
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "enabled": true
     }
   ],
   "settings": {
@@ -549,7 +688,7 @@
     "max_emojis": 5,
     "hot_min_likes": 2,
     "hot_max_age_minutes": 1,
-    "min_gesamt": 4,
+    "min_gesamt": 2.1,
     "always_send_below_eur": 0,
     "keywords_blocked_jeans": [
       "boyfriend",
@@ -581,11 +720,13 @@
       "chinos",
       "cargo"
     ],
-    "ziel_pro_stunde": 50,
-    "min_gesamt_untergrenze": 4,
+    "ziel_pro_stunde": 0,
+    "min_gesamt_untergrenze": 2,
     "min_gesamt_obergrenze": 9.5,
     "nur_artikelpreis": true,
-    "schnell_verkauft_minuten": 5,
+    "schnell_verkauft_minuten": 4,
+    "angebot_rabatt_prozent": 20,
+    "nachricht_verkaeufer": "Hallo! Ist der Artikel noch da? Kannst du mir bitte die Maße (flach gemessen) schicken, bei Hosen Bundweite, Innenbeinlänge und Beinöffnung? Danke!",
     "verkaeufer_gesperrt": [
       "dema0",
       "evsromain",
@@ -597,8 +738,8 @@
       "val35140",
       "vintpull"
     ],
-    "min_waschung": 5,
-    "min_waschung_gute_form": 4,
+    "min_waschung": 3,
+    "min_waschung_gute_form": 3,
     "min_beinoeffnung_cm": 18,
     "hot_stufen": [
       [

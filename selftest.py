@@ -73,11 +73,9 @@ assert (item["title"], item["price"], item["brand"], item["size"], item["conditi
     ("Jean Diesel - taille L", 21.2, "Diesel", "L", 1, "https://www.vinted.de/items/9-jean"), item
 assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: louis · 5,0 (2 Bewertungen)", item["notes"]
 assert fliptrack.listing_from_message("Samba: Adidas Samba\n💶 4,00 €\n🏷️ Gut\nhttps://x")["price"] == 4.0
-# Small sizes get a warning line that the FlipTrack parser ignores
+# No size warning any more (removed on request); the title is still parsed
 _m = format_listing_message(Listing("11", "Jeans", 9.0, "https://x/11", "", size="W29 | DE 44"), "Levis")
-assert "⚠️⚠️ KLEIN: W29 | DE 44" in _m and fliptrack.listing_from_message(_m)["title"] == "Jeans", _m
-assert "KLEIN" not in format_listing_message(Listing("12", "J", 9.0, "u", "", size="W30 | DE 46"), "L")
-assert "KLEIN" not in format_listing_message(Listing("13", "J", 9.0, "u", "", size="M"), "L")
+assert "KLEIN" not in _m and fliptrack.listing_from_message(_m)["title"] == "Jeans", _m
 assert "ungeprüft" in format_listing_message(Listing("14", "J", 9.0, "u", "", ungeprueft=True), "L")
 assert "ungeprüft" not in format_listing_message(Listing("15", "J", 9.0, "u", ""), "L")
 # The AI analysis shows up in the message; its label line doesn't pass for the brand line
@@ -262,5 +260,19 @@ _pages[0] = [Listing("102", "B", 10.0, "u", ""), Listing("101", "A", 10.0, "u", 
 assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == ["102"], _sent
 assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == ["102"], _sent
 _main.fetch_listings, _main._finish_listing, _main.active_chat_ids = _saved
+
+# Instant buy: CSRF token from the start page (meta tag or escaped RSC JSON), checkout total
+from bot import kauf
+assert kauf.csrf_from_html('<meta name="csrf-token" content="ab-12" />') == "ab-12"
+assert kauf.csrf_from_html('x \\"CSRF_TOKEN\\":\\"75f6c9fa-dc8e\\" y') == "75f6c9fa-dc8e"
+assert kauf.csrf_from_html("nothing") == ""
+assert kauf.checkout_total({"components": {"order_summary_v2": {"total": {"price": {"amount": "19.85"}}}}}) == 19.85
+assert kauf.checkout_total({"components": {"order_summary": {"total": {"price": "7.5"}}}}) == 7.5
+assert kauf.checkout_total({"components": {}}) is None
+assert kauf.offer_price(15.0, 20) == 12.0 and kauf.offer_price(13.0, 20) == 10.0 and kauf.offer_price(1.0, 20) == 1.0
+assert kauf.payment_url({"payment": {"action": {"x": "https://www.paypal.com/checkoutnow?token=1"}}}).startswith("https://www.paypal.com")
+assert kauf.payment_url({"payment": {"url": "https://www.vinted.de/pay/1"}}) == "https://www.vinted.de/pay/1"
+assert kauf.payment_url({"status": "ok"}) == ""
+assert kauf._first({"checkout": {"id": "p1"}}, ("purchase", "id"), ("checkout", "id")) == "p1"
 
 print("selftest OK")

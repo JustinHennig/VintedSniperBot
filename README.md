@@ -42,6 +42,22 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
   ```
 
   Token anlegen unter GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*: Repository access nur dieses Repo, Permissions → **Issues: Read and write**. Ohne `github`-Block werden Vorschläge nur lokal gespeichert.
+- **vinted** (optional, für die Knöpfe **⚡ Sofort kaufen**, **💬 Preisvorschlag** und **📏 Maße fragen** unter jeder Meldung, nur auf dem Gerät, das Telegram abfragt — also dem Pi):
+
+  ```json
+  "vinted": {
+    "cookie": "anon_id=…; access_token_web=…; refresh_token_web=…; …",
+    "chat_id": "123456789"
+  }
+  ```
+
+  `cookie`: Auf vinted.de einloggen, Entwicklertools (F12) → Netzwerk → Seite neu laden → erste Anfrage an `www.vinted.de` → Anfrage-Header **Cookie** komplett kopieren. `chat_id`: nur dieser Chat darf die Knöpfe benutzen (andere Empfänger sehen sie, für sie tun sie nichts).
+
+  - **⚡ Sofort kaufen** reserviert den Artikel und bereitet den Checkout vor (gespeicherte Adresse, PayPal); die Antwort enthält **💳 Jetzt bezahlen** — bezahlt wird erst nach deiner Bestätigung. Klappt die Vorbereitung nicht, kommt der Link zur Kaufseite.
+  - **💬 Preisvorschlag** bietet `angebot_rabatt_prozent` weniger als den gemeldeten Preis (auf 50 Cent abgerundet).
+  - **📏 Maße fragen** schickt `nachricht_verkaeufer` an den Verkäufer.
+
+  Benutzt Vinteds interne Schnittstelle so wie [Vintrack](https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor) (seit Dezember 2026: `core.vinted.de`, `api.vinted.de/messaging`). Verstößt gegen die Nutzungsbedingungen, das Konto kann gesperrt werden. Läuft der Login ab, erneuert der Bot ihn selbst (gespeichert in `data/vinted_login.json`); klappt das nicht, Cookie neu kopieren. Meldet der Bot „Bot-Schutz“: auf dem Pi `.venv/bin/pip install curl_cffi` — dann gibt er sich als Chrome aus (absichtlich nicht in `requirements.txt`, weil ein fehlgeschlagenes `pip install` die Updates auf dem Pi blockiert).
 
 ### 3. config.json anpassen
 
@@ -144,6 +160,8 @@ python server.py
 | Immer aktiv | Rabatt für Follower in Titel/Beschreibung = Reseller; die KI sortiert Titelbilder auf reinweißem Hintergrund aus | |
 | `verkaeufer_gesperrt` | Verkäufernamen, deren Inserate nie gemeldet werden (z. B. erkannte Reseller). Zusätzlich gilt die Liste in `data/gesperrte_verkaeufer.json`, die im laufenden Betrieb ergänzt werden kann (ohne Neustart) | `["val35140"]` |
 | `schnell_verkauft_minuten` | Jedes frische Inserat der Suchen (ohne weitere Regeln) wird nach so vielen Minuten nochmal geprüft; ist es dann verkauft, kommt eine kurze 💨-Meldung. Zum Lernen, was schnell weggeht. `0` = aus | `0` |
+| `angebot_rabatt_prozent`  | Knopf 💬 Preisvorschlag: so viel Prozent unter dem gemeldeten Preis wird geboten (braucht `vinted` in `credentials.json`) | `20` |
+| `nachricht_verkaeufer`    | Text, den der Knopf 📏 Maße fragen an den Verkäufer schickt | Frage nach Maßen |
 | `price_tolerance_eur`     | So viele Euro darf der Gesamtpreis inkl. Käuferschutz und Versand über `max_price` liegen | `0` |
 | `nur_artikelpreis`        | `true`: Nur der Preis des Verkäufers zählt für `max_price`, Versand und Käuferschutz werden ignoriert (dann gilt `price_tolerance_eur` nicht) | `false` |
 | `ki_bildcheck`            | KI-Bildprüfung per Google Gemini (Schlüssel unter `gemini.api_key` in `credentials.json`): Jeans bekommen Waschung, Y2K-Punkte, Honeycombs, Distressing, Kontrastnähte und Fit, Skinny-Jeans werden nicht gemeldet; Jacken nur mit Fell innen oder Fellkragen; Hoodies nur mit Fell/Teddyfutter oder gutem Print. Referenzbilder liegen in `referenzen/`. Ist das Tageskontingent des Modells (`gemini.model`, Standard `gemini-flash-lite-latest`) aufgebraucht, nimmt der Bot `gemini-3.1-flash-lite` mit eigenem Kontingent (anderes per `gemini.fallback_model`, `""` = keins) | `true` |

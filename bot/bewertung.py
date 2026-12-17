@@ -8,6 +8,7 @@
 # the last MAX_SENT listings), because Telegram's button tap carries only
 # the short callback data, not the listing.
 import json
+import statistics
 import logging
 import threading
 from datetime import datetime
@@ -23,6 +24,8 @@ PROJECT_ROOT = Path(__file__).parent.parent
 VOTES_FILE = PROJECT_ROOT / "data" / "bewertungen.json"
 SENT_FILE = PROJECT_ROOT / "data" / "gesendet.json"
 MAX_SENT = 3000
+REJECTED_FILE = PROJECT_ROOT / "data" / "aussortiert.json"
+MAX_REJECTED = 100
 TG_API = "https://api.telegram.org/bot{token}/{method}"
 PREFIX = "fb:"
 
@@ -61,6 +64,7 @@ def remember_sent(listing, search_name: str) -> None:
         "groesse": listing.size,
         "zustand": listing.condition,
         "verkaeufer": listing.seller_name,
+        "verkaeufer_id": listing.seller_id,
         "bewertungen_verkaeufer": listing.seller_review_count,
         "url": listing.url,
         "hot": bool(listing.hot),
@@ -78,6 +82,47 @@ def remember_sent(listing, search_name: str) -> None:
             _save(SENT_FILE, sent)
     except OSError as exc:
         logger.warning(f"Could not store sent listing {listing.listing_id}: {exc}")
+
+
+# Listings the AI dropped, newest last, so the user can check its judgement
+# (Telegram "aussortiert") and spot wrong rejections.
+def remember_rejected(listing, search_name: str, reason: str) -> None:
+    entry = {"zeit": datetime.now().isoformat(timespec="seconds"), "suche": search_name,
+             "titel": listing.title, "preis": listing.price, "url": listing.url, "grund": reason}
+    try:
+        with _lock:
+            rows = _load(REJECTED_FILE, [])[-(MAX_REJECTED - 1):]
+            rows.append(entry)
+            _save(REJECTED_FILE, rows)
+    except OSError as exc:
+        logger.warning(f"Could not store rejected listing {listing.listing_id}: {exc}")
+
+
+# Telegram text: the last n AI rejections with reason and link.
+def rejected_text(n: int = 10) -> str:
+    with _lock:
+        rows = _load(REJECTED_FILE, [])[-n:]
+    if not rows:
+        return "Noch nichts von der KI aussortiert."
+    lines = [f"🗑️ Zuletzt von der KI aussortiert ({len(rows)}):"]
+    for r in reversed(rows):
+        price = f"{r['preis']:.2f} €".replace(".", ",") if r.get("preis") is not None else "?"
+        lines.append(f"\n{r['zeit'][11:16]} · {r['suche']} · {price}\n{r['titel'][:60]}\n❌ {r['grund']}\n{r['url']}")
+    return "\n".join(lines)
+
+
+# Median item price of the finds sent for a search; None with fewer than 10.
+def typical_price(search_name: str) -> float | None:
+    with _lock:
+        prices = [e["preis"] for e in _load(SENT_FILE, {}).values()
+                  if e.get("suche") == search_name and e.get("preis") is not None]
+    return statistics.median(prices) if len(prices) >= 10 else None
+
+
+# What was sent about a listing ({} if unknown), e.g. "preis" for the instant buy.
+def sent_listing(listing_id: str) -> dict:
+    with _lock:
+        return _load(SENT_FILE, {}).get(str(listing_id)) or {}
 
 
 # Saves a 👍 ("gut") or 👎 ("schlecht") for a sent listing — from Telegram or the website.

@@ -17,7 +17,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 
-from bot import analyse, bildcheck, funde
+from bot import analyse, bewertung, bildcheck, funde
 from bot.files import write_json
 from bot.notifier import (
     active_chat_ids,
@@ -584,6 +584,10 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
 def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | None:
     typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None
     reason = None
+    # The reseller analysis doesn't need the photo check, so both Gemini calls run
+    # at the same time and the alert waits only for the slower one (costs an
+    # analysis call for listings the photo check then drops).
+    pending = _ai_pool.submit(analyse.analyse_listing, listing, settings) if analyse.is_enabled(settings) else None
     if listing.cheap:
         min_wash = settings.get("min_waschung")
         if min_wash and typ == "jeans":
@@ -618,14 +622,19 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
                     reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
     # Reseller analysis (authenticity, tag, defects, style, photos, profit).
     # Never drops a listing when it fails; only a too small profit does.
-    if not reason and analyse.is_enabled(settings):
-        listing.analyse = analyse.analyse_listing(listing, settings)
+    if not reason and pending:
+        try:
+            listing.analyse = pending.result()
+        except Exception:
+            logger.exception(f"Analysis of {listing.listing_id} failed")
         reason = analyse.reject_reason(listing.analyse, settings)
     return reason
 
 
 # Listings of one search checked at the same time (item page + AI check)
 LISTING_WORKERS = 3
+# Reseller analyses running next to the photo checks (see _ai_reject_reason)
+_ai_pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="analyse")  # searches run in parallel too
 
 
 # Second stage for a listing that passed the quick checks: item page, detail
@@ -662,6 +671,7 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
             listing.ungeprueft = True
         if reason:
             _skipped(listing, reason)
+            bewertung.remember_rejected(listing, name, reason)  # Telegram "aussortiert"
             return False
 
     # Reserve the plain listing ID so a parallel search can't notify the same listing again
