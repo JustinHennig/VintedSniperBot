@@ -42,22 +42,22 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
   ```
 
   Token anlegen unter GitHub → Settings → Developer settings → **Fine-grained tokens** → *Generate new token*: Repository access nur dieses Repo, Permissions → **Issues: Read and write**. Ohne `github`-Block werden Vorschläge nur lokal gespeichert.
-- **vinted** (optional, für die Knöpfe **⚡ Sofort kaufen**, **💬 Preisvorschlag** und **📏 Maße fragen** unter jeder Meldung, nur auf dem Gerät, das Telegram abfragt — also dem Pi):
+- **vinted** (optional, für die Knöpfe **⚡ Sofort kaufen**, **💬 Preisvorschlag** und **📏 Maße fragen** unter jeder Meldung, nur auf dem Gerät, das Telegram abfragt — also dem Pi). Jeder Empfänger kann sein eigenes Vinted-Konto eintragen, unter seiner Telegram-ID (dieselbe wie seine `chat_id`; schreibt er dem Bot `id`, antwortet der sie ihm); wer tippt, kauft/bietet/fragt mit seinem eigenen Konto. Wer keins eingetragen hat, sieht die Knöpfe, bekommt aber nur einen Hinweis:
 
   ```json
   "vinted": {
-    "cookie": "anon_id=…; access_token_web=…; refresh_token_web=…; …",
-    "chat_id": "123456789"
+    "123456789": {"cookie": "anon_id=…; access_token_web=…; refresh_token_web=…; …"},
+    "987654321": {"cookie": "…"}
   }
   ```
 
-  `cookie`: Auf vinted.de einloggen, Entwicklertools (F12) → Netzwerk → Seite neu laden → erste Anfrage an `www.vinted.de` → Anfrage-Header **Cookie** komplett kopieren. `chat_id`: nur dieser Chat darf die Knöpfe benutzen (andere Empfänger sehen sie, für sie tun sie nichts).
+  (Die alte Form mit einem Konto, `{"cookie": "…", "chat_id": "123456789"}`, geht weiter.) `cookie`: Auf vinted.de einloggen, Entwicklertools (F12) → Netzwerk → Seite neu laden → erste Anfrage an `www.vinted.de` → Anfrage-Header **Cookie** komplett kopieren. Danach in diesem Browser **nicht bei Vinted abmelden** — das macht den Cookie ungültig. Der Cookie ist praktisch das Vinted-Passwort: nur über einen sicheren Weg weitergeben. Die Datei wird bei jeder Änderung neu gelesen, ein Neustart ist nicht nötig.
 
   - **⚡ Sofort kaufen** reserviert den Artikel und bereitet den Checkout vor (gespeicherte Adresse, PayPal); die Antwort enthält **💳 Jetzt bezahlen** — bezahlt wird erst nach deiner Bestätigung. Klappt die Vorbereitung nicht, kommt der Link zur Kaufseite.
   - **💬 Preisvorschlag** bietet `angebot_rabatt_prozent` weniger als den gemeldeten Preis (auf 50 Cent abgerundet).
   - **📏 Maße fragen** schickt `nachricht_verkaeufer` an den Verkäufer.
 
-  Benutzt Vinteds interne Schnittstelle so wie [Vintrack](https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor) (seit Dezember 2026: `core.vinted.de`, `api.vinted.de/messaging`). Verstößt gegen die Nutzungsbedingungen, das Konto kann gesperrt werden. Läuft der Login ab, erneuert der Bot ihn selbst (gespeichert in `data/vinted_login.json`); klappt das nicht, Cookie neu kopieren. Meldet der Bot „Bot-Schutz“: auf dem Pi `.venv/bin/pip install curl_cffi` — dann gibt er sich als Chrome aus (absichtlich nicht in `requirements.txt`, weil ein fehlgeschlagenes `pip install` die Updates auf dem Pi blockiert).
+  Benutzt Vinteds interne Schnittstelle so wie [Vintrack](https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor) (seit Dezember 2026: `core.vinted.de`, `api.vinted.de/messaging`). Verstößt gegen die Nutzungsbedingungen, das Konto kann gesperrt werden. Läuft der Login ab, erneuert der Bot ihn selbst (gespeichert in `data/vinted_login_<id>.json`); klappt das nicht, Cookie neu kopieren. Meldet der Bot „Bot-Schutz“: auf dem Pi `.venv/bin/pip install curl_cffi` — dann gibt er sich als Chrome aus (absichtlich nicht in `requirements.txt`, weil ein fehlgeschlagenes `pip install` die Updates auf dem Pi blockiert).
 
 ### 3. config.json anpassen
 

@@ -433,6 +433,7 @@ _COMMANDS_HELP = (
     "• status — aktueller Zustand\n"
     "• liste — alle Suchen mit Preis & Status\n"
     "• aussortiert — die letzten 10 Inserate, die die KI aussortiert hat, mit Grund und Link\n"
+    "• id — deine Telegram-ID (für das eigene Vinted-Konto in credentials.json)\n"
     "• aktivieren <name> — Suche einschalten\n"
     "• deaktivieren <name> — Suche ausschalten\n"
     "• löschen <name> — Suche endgültig entfernen\n"
@@ -799,6 +800,9 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
         send_telegram_message(reply_config, _format_search_list())
     elif text == "aussortiert":
         send_telegram_message(reply_config, bewertung.rejected_text())
+    elif text == "id":
+        user_id = (message.get("from") or {}).get("id", chat_id)
+        send_telegram_message(reply_config, f"🆔 Deine Telegram-ID: {user_id}")
     elif text.startswith(("aktivieren ", "deaktivieren ")):
         enable = text.startswith("aktivieren ")
         name = text.split(maxsplit=1)[1].strip()

@@ -274,5 +274,15 @@ assert kauf.payment_url({"payment": {"action": {"x": "https://www.paypal.com/che
 assert kauf.payment_url({"payment": {"url": "https://www.vinted.de/pay/1"}}) == "https://www.vinted.de/pay/1"
 assert kauf.payment_url({"status": "ok"}) == ""
 assert kauf._first({"checkout": {"id": "p1"}}, ("purchase", "id"), ("checkout", "id")) == "p1"
+# One Vinted account per Telegram user; the old single-account form still works
+_creds = kauf.credentials
+kauf.credentials = lambda b: {"111": {"cookie": "a=1"}, "222": {"cookie": ""}, "333": "x"}
+assert kauf.accounts() == {"111": "a=1"} and kauf.is_enabled()
+kauf.credentials = lambda b: {"cookie": "b=2", "chat_id": 444}
+assert kauf.accounts() == {"444": "b=2"}
+kauf.credentials = lambda b: {}
+assert not kauf.is_enabled() and kauf.buttons("1") == []
+kauf.credentials = _creds
+assert kauf._login_file("12/../x").name == "vinted_login_12.json"
 
 print("selftest OK")

@@ -1,7 +1,8 @@
-# Vinted account actions under a listing notification, with the user's own
-# account (credentials.json -> "vinted": {"cookie": "<Cookie header copied from
-# the browser while logged in on vinted.de>", "chat_id": "<only chat allowed>"}).
-# Without a cookie the buttons are not shown.
+# Vinted account actions under a listing notification, each recipient with
+# their own Vinted account: credentials.json -> "vinted": {"<Telegram user id>":
+# {"cookie": "<Cookie header copied from the browser while logged in on
+# vinted.de>"}, …}. The old form {"cookie": …, "chat_id": …} is one account.
+# Whoever taps uses their own account; without any account no buttons are shown.
 #
 #   ⚡ Sofort kaufen  reserves the item and prepares the checkout (saved address,
 #                     PayPal), then replies with the payment link: paying is one
@@ -29,7 +30,7 @@ from bot.scraper import BASE_URL, HEADERS
 logger = logging.getLogger(__name__)
 
 TG_API = "https://api.telegram.org/bot{token}/{method}"
-LOGIN_FILE = Path(__file__).parent.parent / "data" / "vinted_login.json"  # refreshed tokens, gitignored
+DATA_DIR = Path(__file__).parent.parent / "data"  # vinted_login_<user>.json: refreshed tokens, gitignored
 _DOMAIN = BASE_URL.split("//www.", 1)[1]  # vinted.de
 CORE = f"https://core.{_DOMAIN}"
 MSG = f"https://api.{_DOMAIN}/messaging/main"
@@ -44,16 +45,24 @@ DEFAULT_QUESTION = ("Hallo! Ist der Artikel noch da? Kannst du mir bitte die Ma�
 
 _CSRF = re.compile(r'name="csrf-token"\s+content="([^"]+)"|csrf[_-]?token\\?"\s*:\s*\\?"([^"\\]+)', re.I)
 _lock = threading.Lock()
-_busy: set[str] = set()  # "<action>:<item id>" running right now (double tap)
-_session = None
+_busy: set[str] = set()  # "<user>:<action>:<item id>" running right now (double tap)
+_sessions: dict = {}  # Telegram user id -> (cookie it was made from, Vinted session)
 
 
 class KaufFehler(Exception):
     """A step failed; the message is shown to the user (German)."""
 
 
+# Telegram user id -> Vinted cookie, from either form of the "vinted" block.
+def accounts() -> dict[str, str]:
+    block = credentials("vinted")
+    if "cookie" in block:
+        return {str(block.get("chat_id", "")): block["cookie"]}
+    return {str(k): v.get("cookie", "") for k, v in block.items() if isinstance(v, dict) and v.get("cookie")}
+
+
 def is_enabled() -> bool:
-    return bool(credentials("vinted").get("cookie"))
+    return bool(accounts())
 
 
 # Button rows under a notification (empty without a Vinted login).
@@ -117,11 +126,15 @@ def _cookie_dict(s) -> dict:
     return {c.name: c.value for c in getattr(s.cookies, "jar", s.cookies)}
 
 
-def _new_session():
-    cookie = credentials("vinted").get("cookie", "")
+def _login_file(user: str) -> Path:
+    return DATA_DIR / f"vinted_login_{re.sub(r'[^0-9-]', '', user)}.json"
+
+
+def _new_session(user: str):
+    cookie = accounts().get(user, "")
     cookies = dict(p.strip().split("=", 1) for p in cookie.split(";") if "=" in p)
     try:  # tokens refreshed since the cookie was pasted (only for that same cookie)
-        saved = json.loads(LOGIN_FILE.read_text(encoding="utf-8"))
+        saved = json.loads(_login_file(user).read_text(encoding="utf-8"))
         if saved.get("cookie_von") == cookie:
             cookies.update(saved.get("cookies") or {})
     except (OSError, ValueError):
@@ -144,22 +157,22 @@ def _new_session():
     return s
 
 
-# New tokens arrive as cookies; kept for restarts in LOGIN_FILE.
-def _refresh(s) -> bool:
+# New tokens arrive as cookies; kept for restarts in the user's login file.
+def _refresh(s, user: str) -> bool:
     r = s.post(f"{BASE_URL}/web/api/auth/refresh", timeout=15, allow_redirects=False,
                headers={"Referer": f"{BASE_URL}/session-refresh?ref_url=%2F", "Sec-Fetch-Site": "same-origin"})
     logger.info(f"Vinted session refresh: HTTP {r.status_code}")
     if r.status_code != 200:
         return False
-    write_json(LOGIN_FILE, {"cookie_von": credentials("vinted").get("cookie", ""), "cookies": _cookie_dict(s)})
+    write_json(_login_file(user), {"cookie_von": accounts().get(user, ""), "cookies": _cookie_dict(s)})
     return True
 
 
-def _api(method: str, url: str, body: dict | None, refer: str) -> dict:
-    global _session
-    s = _session
-    if s is None:
-        s = _session = _new_session()
+def _api(user: str, method: str, url: str, body: dict | None, refer: str) -> dict:
+    cookie, s = _sessions.get(user, (None, None))
+    if s is None or cookie != accounts().get(user):  # new cookie pasted: start over with it
+        s = _new_session(user)
+        _sessions[user] = (accounts().get(user), s)
     headers = {"Referer": BASE_URL + refer, "X-Local-Time": str(int(time.time() * 1000)),
                "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors",
                "Sec-Fetch-Site": "same-origin" if url.startswith(BASE_URL) else "same-site"}
@@ -167,11 +180,11 @@ def _api(method: str, url: str, body: dict | None, refer: str) -> dict:
     for attempt in range(2):
         r = s.request(method, url, json=body, headers=headers, timeout=20, allow_redirects=False)
         logger.info(f"Vinted {method} {path} -> {r.status_code}")
-        if r.status_code in (401, 403) and attempt == 0 and _refresh(s):
+        if r.status_code in (401, 403) and attempt == 0 and _refresh(s, user):
             continue
         break
     if r.status_code in (401, 403):
-        _session = None
+        _sessions.pop(user, None)
         # Vinted answers a bad login with JSON ("access_denied"); DataDome blocks with an HTML page
         if "json" in r.headers.get("content-type", "") or r.status_code == 401:
             raise KaufFehler(f"Vinted-Login ungültig oder abgelaufen (HTTP {r.status_code}) — "
@@ -190,17 +203,17 @@ def _api(method: str, url: str, body: dict | None, refer: str) -> dict:
 
 # Starts a conversation about the item with its seller. Returns (transaction id,
 # conversation id); a transaction is what buying and offers hang on.
-def _inquiry(item_id: str, seller_id: str) -> tuple:
-    data = _api("POST", f"{MSG}/inquiries", {"item_ids": [item_id], "receiver_id": seller_id}, f"/items/{item_id}")
+def _inquiry(user: str, item_id: str, seller_id: str) -> tuple:
+    data = _api(user, "POST", f"{MSG}/inquiries", {"item_ids": [item_id], "receiver_id": seller_id}, f"/items/{item_id}")
     return data.get("transaction_id"), data.get("conversation_id")
 
 
 # Reserves the item and prepares checkout and payment. Returns (text, payment or checkout link).
-def buy(item_id: str, seller_id: str) -> tuple[str, str]:
-    transaction_id, _ = _inquiry(item_id, seller_id)
+def buy(user: str, item_id: str, seller_id: str) -> tuple[str, str]:
+    transaction_id, _ = _inquiry(user, item_id, seller_id)
     if not transaction_id:
         raise KaufFehler("Vinted hat keinen Kauf angelegt (keine Transaktion)")
-    build = _api("POST", f"{CORE}/api/v2/purchases/checkout/build",
+    build = _api(user, "POST", f"{CORE}/api/v2/purchases/checkout/build",
                  {"purchase_items": [{"id": transaction_id, "type": "transaction"}]}, f"/items/{item_id}")
     purchase_id = _first(build, ("purchase", "id"), ("purchase", "uid"), ("checkout", "purchase_id"),
                          ("checkout", "id"), ("purchase_id",))
@@ -209,14 +222,14 @@ def buy(item_id: str, seller_id: str) -> tuple[str, str]:
     checkout_page = f"/checkout?purchase_id={purchase_id}&order_id={transaction_id}&order_type=transaction"
     checkout_link = BASE_URL + checkout_page
     try:
-        update = _api("PUT", f"{BASE_URL}/api/v2/purchases/{purchase_id}/checkout",
+        update = _api(user, "PUT", f"{BASE_URL}/api/v2/purchases/{purchase_id}/checkout",
                       {"components": {"additional_service": {}, "payment_method": PAYMENT_METHOD,
                                       "shipping_address": {}, "shipping_pickup_options": {"pickup_type": 1},
                                       "shipping_pickup_details": {}}}, checkout_page)
         total = checkout_total(update.get("checkout") or update)
         checksum = _first(update, ("checksum",), ("checkout", "checksum")) or \
             _first(build, ("checksum",), ("checkout", "checksum"))
-        payment = _api("POST", f"{BASE_URL}/api/v2/purchases/{purchase_id}/checkout/payment",
+        payment = _api(user, "POST", f"{BASE_URL}/api/v2/purchases/{purchase_id}/checkout/payment",
                        {"checksum": checksum, "payment_options": {"browser_info": BROWSER_INFO}}, checkout_page)
         link = payment_url(payment)
     except KaufFehler as exc:  # reserved anyway: the user finishes on Vinted's checkout page
@@ -228,22 +241,22 @@ def buy(item_id: str, seller_id: str) -> tuple[str, str]:
     return f"✅ Reserviert{price}! Auf der Kaufseite bezahlen:", checkout_link
 
 
-def offer(item_id: str, seller_id: str, price: float) -> str:
-    transaction_id, _ = _inquiry(item_id, seller_id)
+def offer(user: str, item_id: str, seller_id: str, price: float) -> str:
+    transaction_id, _ = _inquiry(user, item_id, seller_id)
     if not transaction_id:
         raise KaufFehler("Vinted hat keine Transaktion für das Angebot angelegt")
-    data = _api("POST", f"{CORE}/api/v2/transactions/{transaction_id}/offer_requests",
+    data = _api(user, "POST", f"{CORE}/api/v2/transactions/{transaction_id}/offer_requests",
                 {"offer_request": {"currency": "EUR", "price": f"{price:.2f}"}}, f"/items/{item_id}")
     if not (data.get("offer_request") or {}).get("id"):
         raise KaufFehler("Vinted hat das Angebot nicht bestätigt")
     return f"💬 Preisvorschlag über {price:.2f} € gesendet.".replace(".", ",", 1)
 
 
-def message(item_id: str, seller_id: str, text: str) -> str:
-    _, conversation_id = _inquiry(item_id, seller_id)
+def message(user: str, item_id: str, seller_id: str, text: str) -> str:
+    _, conversation_id = _inquiry(user, item_id, seller_id)
     if not conversation_id:
         raise KaufFehler("Vinted hat keine Unterhaltung angelegt")
-    _api("POST", f"{MSG}/conversations/{conversation_id}/replies",
+    _api(user, "POST", f"{MSG}/conversations/{conversation_id}/replies",
          {"content": text, "photo_temp_uuids": [], "message_type": "legacy_reply"}, f"/inbox/{conversation_id}")
     return f"📏 Nachricht an den Verkäufer gesendet:\n„{text}“"
 
@@ -284,26 +297,27 @@ def handle_update(token: str, update: dict, sent_of, settings_of) -> bool:
         return False
     message_ = cb.get("message") or {}
     chat_id = str(message_.get("chat", {}).get("id", ""))
-    creds = credentials("vinted")
+    # The tapping person's own account: by Telegram user id (in a private chat
+    # the same as the chat id), else by chat id
+    accs = accounts()
+    user = next((u for u in (str((cb.get("from") or {}).get("id", "")), chat_id) if u in accs), None)
     sent = sent_of(item_id)
     seller, price = str(sent.get("verkaeufer_id") or ""), sent.get("preis")
     settings = settings_of() or {}
-    if not creds.get("cookie"):
-        answer = "Vinted-Konto ist nicht eingerichtet"
-    elif chat_id != str(creds.get("chat_id", "")):
-        answer = "Nur für den Kontoinhaber"
+    if not user:
+        answer = "Für dich ist kein Vinted-Konto eingerichtet"
     elif not seller or (action == "offer" and not price):
         answer = "Meldung zu alt — Verkäufer/Preis nicht gespeichert"
     else:
         if action == "buy":
-            job, answer = (lambda: buy(item_id, seller)), "⏳ Reserviere…"
+            job, answer = (lambda: buy(user, item_id, seller)), "⏳ Reserviere…"
         elif action == "offer":
             amount = offer_price(price, float(settings.get("angebot_rabatt_prozent", DEFAULT_DISCOUNT)))
-            job, answer = (lambda: offer(item_id, seller, amount)), f"⏳ Biete {amount:.2f} €…"
+            job, answer = (lambda: offer(user, item_id, seller, amount)), f"⏳ Biete {amount:.2f} €…".replace(".", ",")
         else:
             text = settings.get("nachricht_verkaeufer") or DEFAULT_QUESTION
-            job, answer = (lambda: message(item_id, seller, text)), "⏳ Frage nach Maßen…"
-        key = f"{action}:{item_id}"
+            job, answer = (lambda: message(user, item_id, seller, text)), "⏳ Frage nach Maßen…"
+        key = f"{user}:{action}:{item_id}"
         with _lock:
             started = key not in _busy
             _busy.add(key)
