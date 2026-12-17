@@ -81,7 +81,7 @@ Aufbau beider Dateien (Suchen lassen sich auch direkt im Dashboard oder per Vint
 python server.py
 ```
 
-Öffne dann **http://localhost:5001** im Browser (Port über `settings.port` änderbar). Über das Dashboard kannst du den Bot starten/stoppen, das Prüfintervall ändern und Suchen ein-/ausschalten und deren Preise ändern. Neue Suchen werden nur per Vinted-Link über Telegram angelegt (siehe unten).
+Öffne dann **http://localhost:5001** im Browser (Port über `settings.port` änderbar; von anderen Geräten nur mit `settings.host` = `"0.0.0.0"`). Über das Dashboard kannst du den Bot starten/stoppen, das Prüfintervall ändern und Suchen ein-/ausschalten und deren Preise ändern. Neue Suchen werden nur per Vinted-Link über Telegram angelegt (siehe unten).
 
 ---
 
@@ -124,6 +124,7 @@ python server.py
 | `seen_listings_file`      | Pfad zur Datei mit bereits gesehenen IDs                                                         | `data/seen_listings.json` |
 | `log_file`                | Pfad zur Logdatei (wird bei 5 MB rotiert, 3 alte Dateien bleiben)                                | `logs/bot.log`            |
 | `port`                    | Port des Web-Dashboards (5001, damit er neben dem Kleinanzeigen-Bot auf 5000 laufen kann) | `5001` |
+| `host`                    | Wer das Dashboard öffnen kann. Es hat kein Passwort: `127.0.0.1` = nur dieser Rechner. `0.0.0.0` = jedes Gerät im Netz (z. B. auf dem Pi, um es vom Handy aus zu öffnen; nur im eigenen WLAN) | `127.0.0.1` |
 | `max_hashtags`            | Ab so vielen Hashtags in Titel + Beschreibung gilt ein Inserat als Reseller und wird nicht gemeldet (0 = aus). Gewerbliche Verkäufer werden immer aussortiert (pro Suche erlauben mit `"allow_business": true`); die KI sortiert Inserate mit Studio-/Shop-Fotos aus | `3` |
 | `keywords_blocked_jeans` (auch `_jacke`, `_hoodie`) | Sperrwörter, die für alle Suchen dieses Typs gelten — zusätzlich zu den eigenen `keywords_blocked` der Suche | `[]` |
 | `always_send_below_eur`   | Inserate unter diesem Preis werden immer gemeldet (💸) — ohne Sperrwörter, Reseller-Filter und KI; nur das Höchstalter gilt (0 = aus) | `5` |

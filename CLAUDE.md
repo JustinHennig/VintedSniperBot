@@ -27,8 +27,9 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 | `server.py` | Einstiegspunkt. Flask-Dashboard (`/api/...`), Bot-Schleife im Thread, Telegram-Long-Polling und alle Telegram-Befehle (`_handle_update`) |
 | `bot/main.py` | Config laden/mergen, `seen_listings` verwalten, `check_search` / `run_all_searches` (ThreadPool) |
 | `bot/scraper.py` | Vinted abrufen und parsen, Suche aus Vinted-Link bauen (`search_from_url`), Filter (`is_good_deal`, `check_item_details`) |
+| `bot/files.py` | `write_json` (absturzsicher speichern) und `credentials(block)` (Blöcke aus `credentials.json`) — für jede neue Datei bzw. jeden neuen Zugang benutzen |
 | `bot/notifier.py` | Telegram Bot API: Nachrichten/Fotos senden, pausierte Chats |
-| `bot/fliptrack.py` | Antwort „fliptrack“ auf eine Meldung: Artikel aus dem Meldungstext lesen und in FlipTrack (Supabase, Kategorie Kleidung) anlegen |
+| `bot/fliptrack.py` | Antwort „fliptrack“ auf eine Meldung: Artikel aus dem Meldungstext lesen (`listing_from_message`, der einzige Parser für Meldungstexte, auch für HOT-Banner) und in FlipTrack (Supabase, Kategorie Kleidung) anlegen |
 | `bot/feedback.py` | Vorschläge in `data/feedback.json` speichern und als GitHub-Issue anlegen (mit Nachholen bei Fehlern) |
 | `bot/analyse.py` | 6-Punkte-KI-Analyse eines Treffers (Gemini, `settings.ki_analyse`, `min_gewinn_eur`) |
 | `bot/funde.py`, `bot/chatlog.py` | Treffer merken und Telegram-Chat mitschreiben für die App-Seite „Telegram“, „In Zentrale“ übernehmen (`settings.funde_in_app`, `telegram_meldungen`) |

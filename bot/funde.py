@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from bot.files import write_json
 from zentrale import store
 
 logger = logging.getLogger(__name__)
@@ -151,10 +152,7 @@ def add_find_to_zentrale(listing_id: str) -> str:
 
 
 def _save_listings() -> None:
-    WORK_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = LISTINGS_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(_listings, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(LISTINGS_FILE)
+    write_json(LISTINGS_FILE, _listings, ensure_ascii=False)
 
 
 def _add_find(listing_id: str) -> str:

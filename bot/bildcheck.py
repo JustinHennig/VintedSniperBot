@@ -27,10 +27,11 @@ from threading import Lock
 import requests
 from PIL import Image, ImageOps
 
+from bot.files import credentials
+
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).parent.parent
-CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 REFERENCE_DIR = PROJECT_ROOT / "referenzen"
 
 DEFAULT_MODEL = "gemini-flash-lite-latest"
@@ -239,11 +240,7 @@ _REF_BAD = {
 
 
 def _gemini_credentials() -> dict:
-    try:
-        creds = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return creds.get("gemini") or {}
+    return credentials("gemini")
 
 
 def is_enabled(settings: dict) -> bool:

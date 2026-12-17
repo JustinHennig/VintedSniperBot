@@ -101,18 +101,19 @@ def _run(job_id: str, files: list[Path], name: str, item_id: str, model: str) ->
     fields = ki.to_item_fields(result) if result else {}
 
     if not (item_id and store.get_item(item_id)):
-        item_id = store.make_id(name or fields.get("name") or "artikel")  # created once the photos are done
+        item_id = store.make_id(name or fields.get("name") or "artikel")  # saved once the photos are done, reserved until then
 
+    # Rendered into a new folder: the item's current photos stay until the new ones are done
     out_dir = store.FOTO_DIR / item_id
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    new_dir = store.FOTO_DIR / f"{item_id}.neu"
+    shutil.rmtree(new_dir, ignore_errors=True)
     jobs, skipped = [], []
     for n, src in enumerate(files, 1):
         kind = kinds.get(n, "auto")
         if kind == "zettel":
             skipped.append(n)
             continue
-        dst = out_dir / f"{len(jobs) + 1:02d}.jpg"
+        dst = new_dir / f"{len(jobs) + 1:02d}.jpg"
         jobs.append((str(src), str(dst), kind if kind in ("ganz", "detail") else "auto", n))
     if not jobs:
         _set(job_id, state="fehler", text="Es war nur der Zettel dabei, keine Artikelfotos.")
@@ -121,6 +122,7 @@ def _run(job_id: str, files: list[Path], name: str, item_id: str, model: str) ->
     try:
         results = pipeline.edit_batch_isolated(jobs, model or pipeline.DEFAULT_MODEL)
     except (pipeline.MissingDependencies, RuntimeError) as e:
+        shutil.rmtree(new_dir, ignore_errors=True)
         _set(job_id, state="fehler", text=str(e))
         return
 
@@ -131,6 +133,13 @@ def _run(job_id: str, files: list[Path], name: str, item_id: str, model: str) ->
             Path(dst).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src, dst)
         pics.append(f"fotos/{item_id}/{Path(dst).name}")
+    # Swap by renaming: if the old folder can't be moved (file in use), nothing is lost
+    old_dir = store.FOTO_DIR / f"{item_id}.alt"
+    shutil.rmtree(old_dir, ignore_errors=True)
+    if out_dir.exists():
+        out_dir.rename(old_dir)
+    new_dir.rename(out_dir)
+    shutil.rmtree(old_dir, ignore_errors=True)
     thumb = _thumb(store.BASE_DIR / pics[0], item_id)
 
     # Applied to the item as it is now: edits made while the job ran (EK, sale …) stay

@@ -619,7 +619,8 @@ function telegramView(){
   if (tgKonto) h += `<div class="tgsend"><input id="tgSendIn" data-tg="1" placeholder="Nachricht an ${esc(tgKonto.bot || 'den Bot')} …" onkeydown="if(event.key==='Enter')tgSend()"><button class="pri" onclick="tgSend()">Senden</button></div>`;
   return h + '</div>';
 }
-function tgHot(t){ const first = String(t || '').trimStart().split('\n')[0]; return first.startsWith('⚡') || String(t || '').includes('HOT:'); }
+// same rule as bot/fliptrack.py is_hot: yellow banner (older messages: "⚡" or "HOT:")
+function tgHot(t){ const s = String(t || '').trimStart(); return s.startsWith('🟨') || s.startsWith('⚡') || s.includes('HOT:'); }
 const eur2 = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? '?' : (+v).toFixed(2).replace('.', ',') + ' €';
 function tgPreisBox(p){
   if (!p) return '';

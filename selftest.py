@@ -216,4 +216,39 @@ from bot.website import _web_message
 assert _web_message({"n": 1, "von": "bot", "text": "x", "photo": "https://images1.vinted.net/a.jpg"})["photo"]
 assert _web_message({"n": 2, "von": "bot", "photo": "/api/telegram/foto/5"})["photo"] == ""
 
+# A HOT notification is read back correctly everywhere (FlipTrack, price check, app chat copy)
+from zentrale import preischeck as _pc  # noqa: F401 — must import (uses fliptrack.is_hot)
+_hot = format_listing_message(Listing("21", "Diesel Zatiny", 18.0, "https://www.vinted.de/items/21-x", "",
+                                      brand="Diesel", hot=True, favourite_count=4, age_hours=0.01), "Diesel Jeans")
+_p = fliptrack.listing_from_message(_hot)
+assert (_p["title"], _p["search"], _p["brand"], _p["item_price"]) == ("Diesel Zatiny", "Diesel Jeans", "Diesel", 18.0), _p
+assert fliptrack.is_hot(_hot) and not fliptrack.is_hot(format_listing_message(Listing("22", "J", 9.0, "u", ""), "L"))
+
+# Long photo captions keep the link at the end, within Telegram's limit (emoji count twice)
+_long = "🔥" * 600 + "\nhttps://www.vinted.de/items/1-x"
+_cap = _nt.photo_caption(_long, "https://www.vinted.de/items/1-x")
+assert _cap.endswith("\nhttps://www.vinted.de/items/1-x") and _nt._tg_len(_cap) <= _nt.CAPTION_LIMIT
+assert _nt.photo_caption("kurz\nhttps://x", "https://x") == "kurz\nhttps://x"
+
+# Zentrale: an id handed out is not handed out again before its item is saved (photo jobs)
+from zentrale import store as _st
+_ids = _st.make_id("Selftest Artikel"), _st.make_id("Selftest Artikel")
+assert _ids[0] != _ids[1], _ids
+_st._reserved.difference_update(_ids)
+
+# New vs. seen: the first run of a search only marks listings, later runs send
+# only listings that weren't there before, and each one only once
+import threading as _thr
+_pages, _sent = [[Listing("101", "A", 10.0, "u", "")]], []
+_saved = _main.fetch_listings, _main._finish_listing, _main.active_chat_ids
+_main.fetch_listings = lambda s, page=0: list(_pages[0]) if page == 0 else []
+_main._finish_listing = lambda listing, key, *a: _sent.append(listing.listing_id) or True
+_main.active_chat_ids = lambda tg: ["1"]
+_seen, _stop, _s = set(), _thr.Event(), {"name": "Selftest", "query": "x"}
+assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == [] and "Selftest|init" in _seen
+_pages[0] = [Listing("102", "B", 10.0, "u", ""), Listing("101", "A", 10.0, "u", "")]
+assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == ["102"], _sent
+assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == ["102"], _sent
+_main.fetch_listings, _main._finish_listing, _main.active_chat_ids = _saved
+
 print("selftest OK")

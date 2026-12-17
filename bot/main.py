@@ -7,7 +7,6 @@ import json
 import re
 import threading
 import logging
-import shutil
 import sys
 import time
 import traceback
@@ -19,6 +18,7 @@ from pathlib import Path
 from threading import Lock
 
 from bot import analyse, bildcheck, funde
+from bot.files import write_json
 from bot.notifier import (
     active_chat_ids,
     send_telegram_message,
@@ -116,8 +116,7 @@ def _sale_watch_sync(save: bool) -> None:  # call with _seen_lock held
             pass
     if save:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(_sale_watch, ensure_ascii=False), encoding="utf-8")
+            write_json(path, _sale_watch, ensure_ascii=False)
         except OSError as e:
             logger.warning(f"Could not save {SALE_WATCH_FILE}: {e}")
 
@@ -258,7 +257,7 @@ def adjust_strictness(settings: dict) -> None:
     if new != current:
         _auto["min_gesamt"] = new
         try:
-            project_path(AUTO_FILE).write_text(json.dumps({"min_gesamt": new}), encoding="utf-8")
+            write_json(project_path(AUTO_FILE), {"min_gesamt": new})
         except OSError as e:
             logger.warning(f"Could not save {AUTO_FILE}: {e}")
 
@@ -476,21 +475,24 @@ def load_seen_listings(path: str) -> set[str]:
         return set()
 
 
+# First-seen timestamps per seen file, read from disk once and then kept in
+# memory: re-reading the whole file on every save cost CPU under _seen_lock.
+_seen_times: dict[str, dict[str, str]] = {}
+
+
 # Saves seen listing IDs with ISO timestamps to disk using an atomic write.
 # Also drops IDs older than SEEN_MAX_AGE_DAYS from `seen` itself, so the set
 # doesn't grow until the next restart. Call with _seen_lock held.
 def save_seen_listings(path: str, seen: set[str]) -> None:
     p = project_path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    # Load existing timestamps so first-seen dates are preserved across saves
-    existing: dict[str, str] = {}
-    if p.exists():
+    existing = _seen_times.get(str(p))
+    if existing is None:
+        existing = {}
         try:
-            with p.open(encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    existing = data
-        except (json.JSONDecodeError, IOError):
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                existing = data
+        except (OSError, ValueError):
             pass
     now_iso = datetime.now().isoformat()
     # Init markers are kept fresh: they must only expire after a long downtime,
@@ -505,18 +507,8 @@ def save_seen_listings(path: str, seen: set[str]) -> None:
     seen.difference_update(expired)
     for id_ in expired:
         del timestamps[id_]
-    # Atomic write: write to .tmp then replace so a crash never corrupts the file
-    tmp = p.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(timestamps, f)
-    try:
-        tmp.replace(p)
-    except PermissionError:
-        # On Windows, os.replace can fail if the target is briefly locked
-        # (e.g. by antivirus).  Fall back to a plain overwrite — the write
-        # is already serialised by _seen_lock so this is safe.
-        shutil.copy2(tmp, p)
-        tmp.unlink(missing_ok=True)
+    _seen_times[str(p)] = timestamps
+    write_json(p, timestamps)
 
 
 # ---------------------------------------------------------------------------

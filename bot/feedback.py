@@ -18,11 +18,12 @@ from typing import Optional
 
 import requests
 
+from bot.files import credentials, write_json
+
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).parent.parent
 FEEDBACK_FILE = PROJECT_ROOT / "data" / "feedback.json"
-CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 ISSUE_LABEL = "feedback"
 
 _file_lock = threading.Lock()     # guards reading/writing feedback.json
@@ -47,22 +48,14 @@ def _load() -> list:
 
 
 def _save(entries: list) -> None:
-    FEEDBACK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = FEEDBACK_FILE.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(entries, f, indent=2, ensure_ascii=False)
-    tmp.replace(FEEDBACK_FILE)
+    write_json(FEEDBACK_FILE, entries, indent=2, ensure_ascii=False)
 
 
 # GitHub access from credentials.json: {"github": {"token": "...", "repo": "owner/name"}}.
 # Read straight from the file (not merged into the config) so the token can
 # never be written into config.json. None if not set up.
 def _github_config() -> Optional[dict]:
-    try:
-        with CREDENTIALS_FILE.open(encoding="utf-8") as f:
-            gh = json.load(f).get("github") or {}
-    except (OSError, json.JSONDecodeError):
-        return None
+    gh = credentials("github")
     if gh.get("token") and gh.get("repo"):
         return gh
     return None

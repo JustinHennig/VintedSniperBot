@@ -4,19 +4,17 @@
 # Credentials live in credentials.json → "fliptrack":
 #   {"supabase_url": "...", "anon_key": "...", "email": "...", "password": "..."}
 # Same approach as the Kleinanzeigen bot (ResellingBots/ScraperResellingBot).
-import json
 import logging
 import random
 import re
 import threading
 import time
 from datetime import date
-from pathlib import Path
 from typing import Optional
 
 import requests
 
-CREDENTIALS_FILE = Path(__file__).parent.parent / "credentials.json"
+from bot.files import credentials
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +32,9 @@ class FlipTrackError(Exception):
     pass
 
 
-# Read fresh on each save, so edits to credentials.json work without a restart
+# Re-read when credentials.json changes, so edits work without a restart
 def _credentials() -> dict:
-    try:
-        return json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8")).get("fliptrack") or {}
-    except (OSError, ValueError) as exc:
-        raise FlipTrackError(f"credentials.json nicht lesbar: {exc}")
+    return credentials("fliptrack")
 
 
 def _auth_request(cfg: dict, grant_type: str, body: dict) -> dict:
@@ -105,20 +100,47 @@ def _euro(text: str) -> float:
     return float(text.replace(".", "").replace(",", "."))
 
 
+# Banner lines above a HOT (yellow) or quick-sale (red) notification
+_BANNER = ("🟨", "🟥")
+
+
+# True for a HOT notification (sent at once, without rules and AI). The older
+# formats started with "⚡" or carried "HOT:".
+def is_hot(body: str) -> bool:
+    first = (body or "").lstrip()
+    return first.startswith(("🟨", "⚡")) or "HOT:" in first
+
+
+# The notification's lines without empty ones and without the banner block
+# (banner line, text, banner line) a HOT or quick-sale note starts with.
+def _message_lines(body: str) -> list[str]:
+    lines = [l for l in (body or "").splitlines() if l.strip()]
+    marks = [i for i, l in enumerate(lines) if l.startswith(_BANNER)]
+    if lines and len(marks) >= 2 and marks[0] == 0:
+        return lines[marks[1] + 1:] or lines
+    return lines
+
+
 # Reads the item back from a listing notification (notifier.format_listing_message).
-# Price is what the purchase really costs: total incl. buyer protection and
-# shipping if known, else the price with buyer protection, else the bare price.
+# price is what the purchase really costs: total incl. buyer protection and
+# shipping if known, else the price with buyer protection, else the bare
+# price; item_price is the bare price. The only parser of that text: the
+# Telegram commands, the app's chat copy and FlipTrack all use it.
 def listing_from_message(body: str) -> dict:
-    lines = body.splitlines()
+    lines = _message_lines(body)
     head = re.sub(r"^(?:[⭐⚡💸🔥]\s*)+", "", lines[0]) if lines else ""
-    title = head.split(": ", 1)[-1].strip()
-    listing = {"title": title, "url": "", "price": None, "brand": "", "size": "", "condition": None, "notes": ""}
+    search, _, title = head.partition(": ")
+    if not title:
+        search, title = "", head
+    listing = {"title": title.strip(), "search": search.strip(), "url": "", "price": None, "item_price": None,
+               "brand": "", "size": "", "condition": None, "condition_text": "", "notes": ""}
     notes = []
     for line in lines[1:]:
         if line.startswith("💶"):
             prices = re.findall(_EURO_RE, line)
             if prices:
                 listing["price"] = _euro(prices[-1])
+                listing["item_price"] = _euro(prices[0])
         elif line.startswith("🚚") and "Gesamt" in line:
             listing["price"] = _euro(re.findall(_EURO_RE, line.split("Gesamt", 1)[1])[0])
         elif line.startswith("🏷️"):
@@ -128,6 +150,7 @@ def listing_from_message(body: str) -> dict:
                     listing["size"] = part[len("Größe "):]
                 elif part in _VINTED_CONDITIONS:
                     listing["condition"] = _VINTED_CONDITIONS[part]
+                    listing["condition_text"] = part
                 elif part and not listing["brand"]:
                     listing["brand"] = part
         elif re.match(r"https?://", line):

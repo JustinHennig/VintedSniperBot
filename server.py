@@ -3,11 +3,9 @@
 # so the frontend can start/stop the bot and change the interval.
 # Usage: python server.py, then open http://localhost:<settings.port> (default 5001) in your browser.
 
-import json
 import logging
 import math
 import re
-import shutil
 import threading
 import time
 from collections import deque
@@ -18,6 +16,7 @@ from flask import Flask, jsonify, render_template, request
 
 from bot.main import (
     CONFIG_FILE,
+    MIN_INTERVAL_MINUTES,
     SEEN_FILE,
     config_without_credentials,
     in_quiet_hours,
@@ -31,6 +30,7 @@ from bot.main import (
     setup_logging,
 )
 from bot import fliptrack
+from bot.files import write_json
 from bot.feedback import add_feedback, all_feedback, upload_pending
 from bot.notifier import configured_chat_ids, is_chat_paused, send_telegram_message, set_chat_paused
 from bot.scraper import CATALOG_URL_RE, build_search_url, has_search_criteria, search_from_url
@@ -232,12 +232,13 @@ def api_interval():
     global _interval_overridden
     data = request.get_json(silent=True) or {}
     try:
-        interval = int(data.get("interval", 0))
+        interval = float(data.get("interval", 0))
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "interval must be a number"}), 400
 
-    if interval < 1:
-        return jsonify({"ok": False, "error": "Interval must be at least 1 minute"}), 400
+    if not interval >= MIN_INTERVAL_MINUTES:  # also catches NaN
+        return jsonify({"ok": False, "error": f"Interval must be at least {MIN_INTERVAL_MINUTES} min"}), 400
+    interval = parse_interval(interval)
 
     with _lock:
         _state["interval"] = interval
@@ -266,14 +267,7 @@ def api_searches():
 # Writes a config back to config.json atomically. Must be called under _lock.
 # Credentials merged in from credentials.json are left out so they never end up in config.json.
 def _save_config(config: dict) -> None:
-    tmp = CONFIG_FILE.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(config_without_credentials(config), f, indent=2, ensure_ascii=False)
-    try:
-        tmp.replace(CONFIG_FILE)
-    except PermissionError:
-        shutil.copy2(tmp, CONFIG_FILE)
-        tmp.unlink(missing_ok=True)
+    write_json(CONFIG_FILE, config_without_credentials(config), indent=2, ensure_ascii=False)
 
 
 # Raised inside a config change to cancel it without saving; the message is
@@ -332,18 +326,6 @@ def api_searches_toggle():
         return {"name": name, "enabled": s["enabled"]}
 
     return _update_config_response(change)
-
-
-# Adds a search from a Vinted catalog link: {"url": "...", "name": "..."}.
-# Same as sending the link via Telegram; the search is picked up in the next cycle.
-@app.route("/api/searches/add", methods=["POST"])
-def api_searches_add():
-    data = request.get_json(silent=True) or {}
-    url = (data.get("url") or "").strip()
-    if not CATALOG_URL_RE.search(url):
-        return jsonify({"ok": False, "error": "Vinted catalog link required"}), 400
-    reply = _add_search_from_link(url, f"{data.get('name') or ''} {url}")
-    return jsonify({"ok": reply.startswith("➕"), "message": reply})
 
 
 # Updates min_price and/or max_price for a search by name and persists the change to config.json.
@@ -481,11 +463,10 @@ def _replied_listing(reply: dict) -> Optional[dict]:
     if not body:
         return None
     url = _ITEM_URL_RE.search(body)
-    lines = [l for l in body.splitlines() if l.strip()]
-    if lines[0].startswith(("🟨", "🟥")):  # HOT / quick-sale banner: title follows it
-        lines = lines[[i for i, l in enumerate(lines) if l.startswith(("🟨", "🟥"))][1] + 1:] or lines
+    parsed = fliptrack.listing_from_message(body)
+    title = f"{parsed['search']}: {parsed['title']}" if parsed["search"] else parsed["title"]
     return {
-        "title": lines[0],
+        "title": title,
         "url": url.group(0) if url else "",
         "message": body,
     }
@@ -887,7 +868,7 @@ if __name__ == "__main__":
     port = int(settings.get("port", 5001))
 
     logger = logging.getLogger("server")
-    logger.info(f"Starting web server — open http://localhost:{port}")
+    logger.info(f"Starting web server — open http://localhost:{port} (host {settings.get('host', '127.0.0.1')})")
 
     funde.init(lambda: _config)
     # Nur-App mode: the bot runs on another machine (Pi); this PC only mirrors the
@@ -910,4 +891,6 @@ if __name__ == "__main__":
         _start_bot()
         logger.info("Bot started automatically (settings.autostart)")
 
-    app.run(host="0.0.0.0", port=port, debug=False)
+    # The dashboard has no login: only this computer can open it, unless
+    # settings.host is "0.0.0.0" (e.g. on the Pi, to open it from a phone at home)
+    app.run(host=settings.get("host", "127.0.0.1"), port=port, debug=False)

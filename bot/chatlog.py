@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from bot import funde
+from bot.files import write_json
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +72,7 @@ def _save() -> None:
     _rev += 1
     msgs = _load()
     del msgs[:-MAX_MESSAGES]
-    CHAT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CHAT_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"rev": _rev, "messages": msgs}, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(CHAT_FILE)
+    write_json(CHAT_FILE, {"rev": _rev, "messages": msgs}, ensure_ascii=False)
     _mtime = CHAT_FILE.stat().st_mtime_ns
     _changed.notify_all()
 

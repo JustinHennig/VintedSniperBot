@@ -10,6 +10,7 @@ from pathlib import Path
 import requests
 from bot import analyse, bewertung
 from bot.bildcheck import format_lines as ki_lines
+from bot.files import write_json
 from bot.scraper import Listing
 
 logger = logging.getLogger(__name__)
@@ -49,11 +50,7 @@ def set_chat_paused(chat_id: str, paused: bool) -> bool:
         if (chat_id in current) == paused:
             return False
         current = current | {chat_id} if paused else current - {chat_id}
-        PAUSED_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = PAUSED_FILE.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            json.dump(sorted(current), f, indent=2)
-        tmp.replace(PAUSED_FILE)
+        write_json(PAUSED_FILE, sorted(current), indent=2)
         return True
 
 
@@ -203,6 +200,25 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
     return "\n".join(lines)
 
 
+# Telegram cuts photo captions at 1024 characters. The link is the last line
+# of a notification, so a long one is shortened before the link, not after it.
+CAPTION_LIMIT = 1024
+
+
+def _tg_len(text: str) -> int:  # counted like Telegram, in UTF-16 units (an emoji is 2)
+    return len(text.encode("utf-16-le")) // 2
+
+
+def photo_caption(body: str, url: str) -> str:
+    if _tg_len(body) <= CAPTION_LIMIT:
+        return body
+    keep = CAPTION_LIMIT - _tg_len(url) - 2
+    head = body[:keep]
+    while _tg_len(head) > keep:
+        head = head[:-1]
+    return head + "…\n" + url
+
+
 # Sends a Telegram notification for a new listing, with photo if available,
 # to every recipient that hasn't paused notifications. Recipients the photo
 # couldn't be sent to get it as text — only those, so nobody gets it twice.
@@ -221,7 +237,7 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
 
     missing = recipients
     if listing.image_url:
-        payload = {"photo": listing.image_url, "caption": body[:1024], **extra}
+        payload = {"photo": listing.image_url, "caption": photo_caption(body, listing.url), **extra}
         missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
         if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")

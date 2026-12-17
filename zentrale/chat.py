@@ -21,7 +21,6 @@ from zentrale import store
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).parent.parent
-CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 DEFAULT_MODEL = "gemini-flash-latest"
 MAX_TOOL_ROUNDS = 12
 MAX_HISTORY_MESSAGES = 60
@@ -275,10 +274,12 @@ def ask(text: str) -> dict:
             contents.append({"role": "user", "parts": parts + images})
         else:
             reply = "Das war zu viel auf einmal, bitte die Frage aufteilen."
-        # keep history without photos (they are large); start at a plain user text turn
-        hist = [c for c in contents if not any("inline_data" in p for p in c.get("parts", []))]
+        # keep history without photos (they are large). Only the photo parts go: the
+        # same turn holds the tool answers, which Gemini needs after its tool calls.
+        hist = [{**c, "parts": [p for p in c.get("parts", []) if "inline_data" not in p]} for c in contents]
+        # start at a plain user text turn
         hist = hist[-MAX_HISTORY_MESSAGES:]
-        while hist and not (hist[0]["role"] == "user" and "text" in hist[0]["parts"][0]):
+        while hist and not (hist[0]["role"] == "user" and hist[0]["parts"] and "text" in hist[0]["parts"][0]):
             hist.pop(0)
         _history[:] = hist
         return {"reply": reply or "(keine Antwort)", "changed": changed}

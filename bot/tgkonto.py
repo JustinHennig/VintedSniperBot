@@ -13,19 +13,18 @@
 # Only used by the PC app (telethon is in requirements-app.txt, imported lazily).
 
 import asyncio
-import json
 import logging
 import re
 import threading
 import time
 from pathlib import Path
 
-from bot import chatlog, funde
+from bot import chatlog, fliptrack, funde
+from bot.files import credentials
 
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CREDENTIALS_FILE = PROJECT_ROOT / "credentials.json"
 WORK_DIR = PROJECT_ROOT / "data" / "tgkonto"
 SESSION_FILE = WORK_DIR / "sitzung"          # Telethon adds ".session"
 PHOTO_DIR = WORK_DIR / "fotos"
@@ -43,11 +42,7 @@ _login = {"phone": "", "hash": ""}
 
 def settings() -> dict | None:
     """The telegram_konto block, or None if it is missing/incomplete."""
-    try:
-        creds = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    k = creds.get("telegram_konto") or {}
+    k = credentials("telegram_konto")
     try:
         api_id = int(k.get("api_id") or 0)
     except (TypeError, ValueError):
@@ -265,50 +260,18 @@ def _buttons(msg) -> list:
 
 
 _URL = re.compile(r"https://www\.vinted\.[a-z.]+/items/(\d+)[^\s]*")
-_EUR = r"(\d+(?:[.,]\d{1,2})?)\s*€"
-
-
-def _num(s: str) -> float | None:
-    try:
-        return float(s.replace(".", "").replace(",", ".")) if "," in s else float(s)
-    except ValueError:
-        return None
-
-
 def _remember_find(msg_id: int, text: str, photo: str) -> str:
     """Parses a find message of the bot (bot/notifier.py format_listing_message)
     so "In Zentrale" can take it over. Returns the Vinted item id or ""."""
     m = _URL.search(text)
     if not m:
         return ""
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    head = re.sub(r"^[^\w„\"']+", "", lines[0]) if lines else ""
-    search, _, title = head.partition(": ")
-    if not title:
-        search, title = "", head
-    price = cost = None
-    brand = size = cond = ""
-    for ln in lines[1:]:
-        if ln.startswith("💶"):
-            nums = re.findall(_EUR, ln)
-            price = _num(nums[0]) if nums else None
-            cost = _num(nums[1]) if len(nums) > 1 else price
-        elif ln.startswith("🚚") and "Gesamt" in ln:
-            g = re.search(r"Gesamt (?:ab )?" + _EUR, ln)
-            cost = _num(g.group(1)) if g else cost
-        elif ln.startswith("🏷"):
-            parts = [p.strip() for p in ln.split(" ", 1)[-1].split("·")]
-            for p in parts:
-                if p.startswith("Größe "):
-                    size = p[6:]
-                elif not brand:
-                    brand = p
-                else:
-                    cond = p
+    p = fliptrack.listing_from_message(text)
     try:
         funde.remember_entry({
-            "id": m.group(1), "suche": search, "title": title, "brand": brand, "size": size, "condition": cond,
-            "price": price, "kosten": cost, "url": m.group(0), "image": photo, "photos": [], "text": text,
+            "id": m.group(1), "suche": p["search"], "title": p["title"], "brand": p["brand"], "size": p["size"],
+            "condition": p["condition_text"], "price": p["item_price"], "kosten": p["price"], "url": m.group(0),
+            "image": photo, "photos": [], "text": text,
             "analyse": None, "ki": None, "seen": time.time(), "status": "neu", "quelle": "telegram",
         })
     except Exception:

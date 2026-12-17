@@ -12,7 +12,7 @@ from pathlib import Path
 
 import requests
 
-from bot import analyse, bildcheck, funde
+from bot import analyse, bildcheck, fliptrack, funde
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +62,6 @@ Felder:
 Antworte auf Deutsch."""
 
 
-def is_hot(text: str) -> bool:
-    first = (text or "").lstrip().split("\n", 1)[0]
-    return first.startswith("⚡") or "HOT:" in (text or "")
-
-
 def _photo_parts(entry: dict) -> list[dict]:
     urls = list(entry.get("photos") or [])
     image = entry.get("image") or ""
@@ -95,7 +90,7 @@ def check(find_id: str) -> dict:
         return {"ok": False, "error": "Diesen Fund kenne ich nicht mehr."}
     if entry.get("preischeck"):
         return {"ok": True, "preischeck": entry["preischeck"]}
-    if is_hot(entry.get("text", "")):
+    if fliptrack.is_hot(entry.get("text", "")):
         return {"ok": False, "error": "Bei HOT-Funden gibt es keinen Preischeck."}
     creds = bildcheck._gemini_credentials()
     key = creds.get("api_key")

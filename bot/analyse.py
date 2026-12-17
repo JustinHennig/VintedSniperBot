@@ -17,7 +17,7 @@
 
 import json
 import logging
-
+from concurrent.futures import ThreadPoolExecutor
 
 from bot import bildcheck
 
@@ -120,7 +120,8 @@ def analyse_listing(listing, settings: dict) -> dict | None:
         return None
     cost = purchase_cost(listing, settings)
     try:
-        parts = [p for p in (bildcheck._photo_part(u) for u in photos[:MAX_PHOTOS]) if p]
+        with ThreadPoolExecutor(max_workers=MAX_PHOTOS) as pool:
+            parts = [p for p in pool.map(bildcheck._photo_part, photos[:MAX_PHOTOS]) if p]
         if not parts:
             return None
         prompt = _PROMPT.format(

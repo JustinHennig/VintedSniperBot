@@ -125,9 +125,9 @@ async function toggleBot() {
 
 // Reads the interval input and POSTs the new value to /api/interval.
 async function applyInterval() {
-  const val = parseInt(document.getElementById("intervalInput").value, 10);
-  if (!val || val < 1) {
-    showToast("Enter a valid interval (≥ 1 min)", "error");
+  const val = parseFloat(document.getElementById("intervalInput").value);
+  if (!(val >= 0.2)) {
+    showToast("Enter a valid interval (≥ 0.2 min)", "error");
     return;
   }
   const res = await fetch("/api/interval", {

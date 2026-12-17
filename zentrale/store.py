@@ -7,11 +7,12 @@
 # All access goes through _lock; writes are atomic (temp file + replace).
 
 import json
-import os
 import re
 import time
 from pathlib import Path
 from threading import Lock
+
+from bot.files import write_json
 
 PROJECT_ROOT = Path(__file__).parent.parent
 BASE_DIR = PROJECT_ROOT / "data" / "zentrale"
@@ -22,6 +23,9 @@ THUMB_DIR = BASE_DIR / "thumbs"
 ID_RE = re.compile(r"^[a-z0-9_-]{1,60}$")
 _lock = Lock()
 _version = 0  # bumped on every write; the frontend polls it
+# Ids make_id handed out whose item isn't saved yet (a photo job saves it only
+# minutes later): never handed out twice.
+_reserved: set[str] = set()
 
 
 def _empty() -> dict:
@@ -40,10 +44,7 @@ def _read() -> dict:
 
 def _write(data: dict) -> None:
     global _version
-    BASE_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = DATA_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, DATA_FILE)
+    write_json(DATA_FILE, data, ensure_ascii=False, indent=1)
     _version += 1
 
 
@@ -76,6 +77,7 @@ def set_doc(collection: str, doc_id: str, value: dict) -> None:
             value["nr"] = old.get("nr") or _next_nr(data["items"])
         data[collection][doc_id] = value
         _write(data)
+        _reserved.discard(doc_id)
 
 
 def ensure_numbers() -> None:
@@ -112,21 +114,15 @@ def update_item(item_id: str, change) -> dict:
 
 
 def make_id(name: str) -> str:
-    """Free item id from a name: 'Diesel Zavor W33' -> 'diesel_zavor_w33'."""
+    """Free item id from a name: 'Diesel Zavor W33' -> 'diesel_zavor_w33'. Reserved
+    until set_doc saves the item, so two callers never get the same id."""
     base = re.sub(r"[^a-z0-9]+", "_", name.lower().replace("ä", "ae").replace("ö", "oe")
                   .replace("ü", "ue").replace("ß", "ss")).strip("_")[:40] or f"artikel_{int(time.time())}"
     with _lock:
         items = _read()["items"]
-    item_id, n = base, 2
-    while item_id in items:
-        item_id, n = f"{base}_{n}", n + 1
+        item_id, n = base, 2
+        while item_id in items or item_id in _reserved:
+            item_id, n = f"{base}_{n}", n + 1
+        _reserved.add(item_id)
     return item_id
 
-
-def find_items(query: str) -> list[tuple[str, dict]]:
-    """Items whose id or name contains every word of the query (case-insensitive)."""
-    words = query.lower().split()
-    with _lock:
-        items = _read()["items"]
-    return [(i, it) for i, it in items.items()
-            if all(w in f"{i} {it.get('name', '')}".lower() for w in words)]

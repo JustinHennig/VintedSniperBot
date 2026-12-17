@@ -15,6 +15,8 @@ from pathlib import Path
 
 import requests
 
+from bot.files import write_json
+
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -36,11 +38,7 @@ def _load(path: Path, default):
 
 
 def _save(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, ensure_ascii=False)
-    tmp.replace(path)
+    write_json(path, data, indent=1, ensure_ascii=False)
 
 
 # Inline keyboard row with the two buttons for a listing.

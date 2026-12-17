@@ -12,15 +12,14 @@ import json
 import logging
 import threading
 import time
-from pathlib import Path
 
 import requests
 
 from bot import chatlog
+from bot.files import credentials
 
 logger = logging.getLogger(__name__)
 
-CREDENTIALS_FILE = Path(__file__).parent.parent / "credentials.json"
 INTERVAL = 4          # seconds between two rounds
 PUSH_MESSAGES = 200   # newest messages that go to the website
 _AUTH = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={key}"
@@ -28,10 +27,7 @@ _DOCS = "https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/
 
 
 def settings() -> dict | None:
-    try:
-        cfg = json.loads(CREDENTIALS_FILE.read_text(encoding="utf-8")).get("website") or {}
-    except (OSError, ValueError):
-        return None
+    cfg = credentials("website")
     return cfg if all(cfg.get(k) for k in ("api_key", "project_id", "email", "password")) else None
 
 
@@ -67,18 +63,18 @@ class _Firestore:
         requests.patch(f"{self.base}/snipebot/chat", json=body, headers=self._headers(),
                        timeout=20).raise_for_status()
 
-    def take_outbox(self) -> list[dict]:
-        """Website actions, oldest first; each one is deleted once read."""
+    def outbox(self) -> list[tuple[str, dict]]:
+        """Website actions as (document name, fields), oldest first."""
         r = requests.get(f"{self.base}/snipebot_ausgang", params={"pageSize": 50},
                          headers=self._headers(), timeout=15)
         r.raise_for_status()
-        out = []
-        for d in r.json().get("documents", []):
-            f = {k: next(iter(v.values()), "") for k, v in (d.get("fields") or {}).items()}
-            out.append(f)
-            requests.delete(f"https://firestore.googleapis.com/v1/{d['name']}",
-                            headers=self._headers(), timeout=15)
-        return sorted(out, key=lambda f: float(f.get("t") or 0))
+        out = [(d["name"], {k: next(iter(v.values()), "") for k, v in (d.get("fields") or {}).items()})
+               for d in r.json().get("documents", [])]
+        return sorted(out, key=lambda a: float(a[1].get("t") or 0))
+
+    def delete(self, name: str) -> None:
+        requests.delete(f"https://firestore.googleapis.com/v1/{name}", headers=self._headers(),
+                        timeout=15).raise_for_status()
 
 
 def start(on_text, on_vote) -> bool:
@@ -97,7 +93,11 @@ def start(on_text, on_vote) -> bool:
                 if rev != sent_rev and not chatlog.is_external():
                     fs.write_chat([_web_message(m) for m in chatlog.messages()[-PUSH_MESSAGES:]], rev)
                     sent_rev = rev
-                for a in fs.take_outbox():
+                # Deleted before it runs, one at a time: an action that can't be
+                # deleted must not run again every round, and an error leaves
+                # the remaining ones for the next round.
+                for name, a in fs.outbox():
+                    fs.delete(name)
                     if a.get("vote") in ("gut", "schlecht") and a.get("id"):
                         on_vote(str(a["id"]), a["vote"])
                     elif str(a.get("text") or "").strip():
