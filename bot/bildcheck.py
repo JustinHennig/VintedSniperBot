@@ -55,6 +55,10 @@ MAX_WAIT_SECONDS = 10
 # per-minute limits, long once the daily quota is used up.
 QUOTA_PAUSE_MINUTES = 2
 DAILY_QUOTA_PAUSE_MINUTES = 60
+# Google answers 503 "high demand" for a few seconds at a time: try the other
+# model right away, and if every model is busy, once more after this pause.
+OVERLOAD_STATUS = (500, 503, 504)
+OVERLOAD_RETRY_SECONDS = 3
 
 _lock = Lock()  # guards _next_call, _paused_until and _day_used_up
 _next_call: dict[str, float] = {}  # model -> next free call slot
@@ -344,30 +348,43 @@ def _models(creds: dict) -> list[str]:
 
 
 # Sends a generateContent request to the first model whose daily quota isn't
-# used up, moving on to the next one when it runs out. None on a quota error
+# used up, moving on to the next one when it runs out or is overloaded (503;
+# all overloaded: one retry after a short pause). None on a quota error
 # (calls are then paused) — the caller goes on without AI.
 def generate(creds: dict, body: dict, timeout: int, prefer: str | None = None):
     global _paused_until
     models = _models(creds)
     if prefer in models:  # the model whose rate slot was reserved goes first
         models = [prefer] + [m for m in models if m != prefer]
-    for model in models:
-        now = datetime.now()
-        with _lock:
-            if _day_used_up.get(model, now) > now:
-                continue
-        resp = requests.post(API_URL.format(model=model), json=body, timeout=timeout,
-                             headers={"x-goog-api-key": creds["api_key"]})
-        if resp.status_code != 429:
-            return resp
-        if "PerDay" not in resp.text:  # per-minute limit: short pause, no model change
+    for attempt in range(2):
+        overloaded = None
+        for model in models:
+            now = datetime.now()
             with _lock:
-                _paused_until = now + timedelta(minutes=QUOTA_PAUSE_MINUTES)
-            logger.warning(f"Gemini rate limit — AI paused for {QUOTA_PAUSE_MINUTES} min: {resp.text[:300]}")
-            return None
-        with _lock:
-            _day_used_up[model] = now + timedelta(minutes=DAILY_QUOTA_PAUSE_MINUTES)
-        logger.warning(f"Gemini daily quota of {model} used up — next try in {DAILY_QUOTA_PAUSE_MINUTES} min")
+                if _day_used_up.get(model, now) > now:
+                    continue
+            resp = requests.post(API_URL.format(model=model), json=body, timeout=timeout,
+                                 headers={"x-goog-api-key": creds["api_key"]})
+            if resp.status_code in OVERLOAD_STATUS:
+                logger.info(f"Gemini {model} overloaded (HTTP {resp.status_code}) — trying next")
+                overloaded = resp
+                continue
+            if resp.status_code != 429:
+                return resp
+            if "PerDay" not in resp.text:  # per-minute limit: short pause, no model change
+                with _lock:
+                    _paused_until = now + timedelta(minutes=QUOTA_PAUSE_MINUTES)
+                logger.warning(f"Gemini rate limit — AI paused for {QUOTA_PAUSE_MINUTES} min: {resp.text[:300]}")
+                return None
+            with _lock:
+                _day_used_up[model] = now + timedelta(minutes=DAILY_QUOTA_PAUSE_MINUTES)
+            logger.warning(f"Gemini daily quota of {model} used up — next try in {DAILY_QUOTA_PAUSE_MINUTES} min")
+        if overloaded is None:
+            break
+        if attempt == 0:
+            time.sleep(OVERLOAD_RETRY_SECONDS)
+    if overloaded is not None:
+        return overloaded  # still busy after the retry: the caller logs it and goes on without AI
     with _lock:
         _paused_until = min(_day_used_up.get(m, datetime.now()) for m in models)
     logger.warning(f"Gemini daily quota of all models used up ({', '.join(models)}) — AI paused")
