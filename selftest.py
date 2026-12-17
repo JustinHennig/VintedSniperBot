@@ -178,9 +178,19 @@ _creds = {"api_key": "x", "model": "main", "fallback_model": "zweit"}
 assert _bc.generate(_creds, {}, 5).ok and _calls == ["main", "zweit"]  # switched within the same call
 assert _bc.generate(_creds, {}, 5).ok and _calls[-1] == "zweit"          # main stays skipped
 assert _bc.generate(_creds, {}, 5) is None and _bc._paused_until          # both used up: AI paused
-_bc.requests.post = _real_post
 _bc._day_used_up.clear()
 _bc._paused_until = None
+# Overloaded (503): the other model right away; all busy: one retry, then the 503 goes back
+_calls.clear()
+_bc.requests.post = lambda url, **kw: (_calls.append(url.split("/models/")[1].split(":")[0]) or
+    SimpleNamespace(status_code=503 if _calls[-1] == "main" else 200, ok=_calls[-1] != "main", text=""))
+assert _bc.generate(_creds, {}, 5).ok and _calls == ["main", "zweit"]
+_calls.clear()
+_bc.requests.post = lambda url, **kw: (_calls.append(1) or SimpleNamespace(status_code=503, ok=False, text=""))
+_real_sleep, _bc.time.sleep = _bc.time.sleep, lambda s: None
+assert _bc.generate(_creds, {}, 5).status_code == 503 and len(_calls) == 4 and not _bc._paused_until
+_bc.time.sleep = _real_sleep
+_bc.requests.post = _real_post
 # Two models: rate slots alternate between them instead of queueing on one
 _bc._gemini_credentials = lambda: {"api_key": "x", "model": "main", "fallback_model": "zweit"}
 _bc._next_call.clear()
