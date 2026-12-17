@@ -65,6 +65,29 @@ def is_enabled() -> bool:
     return bool(accounts())
 
 
+# The first of the given ids (Telegram user id, chat id) that has an account, or None.
+def account_of(*ids) -> str | None:
+    accs = accounts()
+    return next((str(i) for i in ids if str(i) in accs), None)
+
+
+# Telegram "konto": checks the login without side effects. Returns the German answer.
+def account_text(*ids) -> str:
+    user = account_of(*ids)
+    if not user:
+        return "Für dich ist kein Vinted-Konto eingerichtet. Deine ID zeigt der Befehl „id“."
+    try:
+        me = _api(user, "GET", f"{BASE_URL}/api/v2/users/current", None, "/").get("user") or {}
+    except KaufFehler as exc:
+        return f"❌ {exc}"
+    except Exception as exc:  # network errors — the answer must still come
+        logger.exception("Vinted account check failed")
+        return f"❌ Fehler ({type(exc).__name__})"
+    if not me.get("id"):
+        return "❌ Vinted kennt dich nicht — Cookie in credentials.json erneuern"
+    return f"✅ Vinted-Konto verbunden: {me.get('login', '?')} — die Knöpfe unter den Meldungen sind bereit."
+
+
 # Button rows under a notification (empty without a Vinted login).
 def buttons(listing_id: str) -> list[list[dict]]:
     if not is_enabled():
@@ -299,8 +322,7 @@ def handle_update(token: str, update: dict, sent_of, settings_of) -> bool:
     chat_id = str(message_.get("chat", {}).get("id", ""))
     # The tapping person's own account: by Telegram user id (in a private chat
     # the same as the chat id), else by chat id
-    accs = accounts()
-    user = next((u for u in (str((cb.get("from") or {}).get("id", "")), chat_id) if u in accs), None)
+    user = account_of((cb.get("from") or {}).get("id", ""), chat_id)
     sent = sent_of(item_id)
     seller, price = str(sent.get("verkaeufer_id") or ""), sent.get("preis")
     settings = settings_of() or {}
