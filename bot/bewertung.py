@@ -82,6 +82,19 @@ def remember_sent(listing, search_name: str) -> None:
         logger.warning(f"Could not store sent listing {listing.listing_id}: {exc}")
 
 
+# Saves a 👍 ("gut") or 👎 ("schlecht") for a sent listing — from Telegram or the website.
+def save_vote(listing_id: str, vote: str, chat: str) -> None:
+    with _lock:
+        votes = _load(VOTES_FILE, {})
+        sent = _load(SENT_FILE, {})
+        entry = {**(votes.get(listing_id) or sent.get(listing_id) or {"url": ""}),
+                 "bewertung": vote, "bewertet_am": datetime.now().isoformat(timespec="seconds"),
+                 "chat": chat}
+        votes[listing_id] = entry
+        _save(VOTES_FILE, votes)
+    logger.info(f"Rating {vote} for listing {listing_id}: {entry.get('titel', '?')}")
+
+
 # Handles a tap on 👍/👎. Returns True if the update was such a tap.
 def handle_update(token: str, update: dict, allowed: set[str]) -> bool:
     cb = update.get("callback_query") or {}
@@ -95,15 +108,7 @@ def handle_update(token: str, update: dict, allowed: set[str]) -> bool:
 
     vote = "gut" if data[len(PREFIX)] == "+" else "schlecht"
     listing_id = data[len(PREFIX) + 2:]
-    with _lock:
-        votes = _load(VOTES_FILE, {})
-        sent = _load(SENT_FILE, {})
-        entry = {**(votes.get(listing_id) or sent.get(listing_id) or {"url": ""}),
-                 "bewertung": vote, "bewertet_am": datetime.now().isoformat(timespec="seconds"),
-                 "chat": chat_id}
-        votes[listing_id] = entry
-        _save(VOTES_FILE, votes)
-    logger.info(f"Rating {vote} for listing {listing_id}: {entry.get('titel', '?')}")
+    save_vote(listing_id, vote, chat_id)
 
     answer = "👍 Gespeichert — mehr davon" if vote == "gut" else "👎 Gespeichert — weniger davon"
     try:

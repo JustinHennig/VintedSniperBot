@@ -211,4 +211,9 @@ assert parse_counts(_pl, "1") == {"views": None, "favs": None, "closed": None}
 import server as _srv
 assert _srv._replied_listing({"text": "🟨🟨\n⚡ HOT\n🟨🟨\n\nLevis Jeans: 505\n💶 10 €"})["title"] == "Levis Jeans: 505"
 
+# Website copy of the chat: Vinted photos go along, local photo paths of the PC app don't
+from bot.website import _web_message
+assert _web_message({"n": 1, "von": "bot", "text": "x", "photo": "https://images1.vinted.net/a.jpg"})["photo"]
+assert _web_message({"n": 2, "von": "bot", "photo": "/api/telegram/foto/5"})["photo"] == ""
+
 print("selftest OK")
