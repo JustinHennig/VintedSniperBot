@@ -47,9 +47,7 @@ def _settings() -> dict:
 
 
 def is_enabled(settings: dict | None = None) -> bool:
-    # The website's Snipebot page needs the chat copy too (bot/website.py)
-    from bot import website
-    return bool((settings if settings is not None else _settings()).get("funde_in_app")) or website.configured()
+    return bool((settings if settings is not None else _settings()).get("funde_in_app"))
 
 
 # ---------------------------------------------------------------------------

@@ -203,14 +203,6 @@ Danach liegt „Vinted Zentrale“ auf dem Desktop: rechts anklicken > *An Taskl
 
 Dann meldet sich die App einmal mit deiner Telefonnummer und dem Login-Code von Telegram an (Seite „Telegram“) und zeigt deinen Chat mit diesem Bot 1:1: Fotos, Knöpfe, Bearbeitungen, Löschungen. Nachrichten aus dem Eingabefeld gehen als du an den Bot. Der PC sucht dann selbst nicht mehr und fragt Telegram nicht mit dem eigenen `bot_token` ab (sonst Streit mit dem Pi, HTTP 409). Die Anmeldung liegt in `data/tgkonto/` und darf den PC nicht verlassen.
 
-**Bot-Chat auf der Reseller-Website (Seite „Snipebot“):** Der Bot auf dem Pi schreibt seinen Chat in die Firebase-Datenbank der Website und holt dort eingetippte Befehle und 👍/👎 ab (`bot/website.py`, alle 4 Sekunden). Dafür in Firebase unter *Authentication* den Anbieter „E-Mail/Passwort“ einschalten, ein Konto für den Bot anlegen, dessen E-Mail und die eigene Google-E-Mail in `firestore.rules` der Website eintragen, und in die `credentials.json` **des Pi**:
-
-```json
-"website": {"api_key": "<apiKey aus firebase-config.js>", "project_id": "reseller-app-2d1e7", "email": "<Bot-Konto>", "password": "<Passwort>"}
-```
-
-Ein Befehl von der Website wird behandelt, als hätte ihn der erste Empfänger in `chat_id` in Telegram geschrieben; die Antwort kommt in Telegram und auf der Website.
-
 **credentials.json:** Chat, Listing-Texte und Analyse laufen über den vorhandenen `gemini`-Block (kostenloses Kontingent, keine Kosten). Optional `"chat_model"` im `gemini`-Block.
 
 **Die App hat 3 Seiten:** *Listing-Zentrale* (Artikel, Texte zum Kopieren, Statistik), *Telegram* (der Bot-Chat 1:1, Treffer mit „📥 In Zentrale“; EK inkl. Käuferschutz + Versand wird übernommen) und *Fotos* (Fotos inkl. Zettel hochladen → Beton-Hintergrund mit Perspektive und Licht wie im Original, nichts wird abgeschnitten; Zettel und Etikett werden gelesen, Titel/Hashtags geschrieben, alles landet in der Zentrale, ZIP zum Laden). Telegram bleibt reiner Sniper-Bot. Unten rechts „KI fragen“: Chat über Artikel, Preise und Verkäufe.
@@ -230,6 +222,25 @@ sudo systemctl restart vintedbot             # Bot neu starten
 tail -f ~/VintedSniperBot/logs/bot.log       # Bot-Log
 journalctl -u vintedbot-update -n 20         # Update-Log
 ```
+
+### Reseller-Website (Seite „Snipebot“)
+
+Die Website (https://reseller-website-6ipw.netlify.app) zeigt Status, Suchen und Funde des Bots und schickt Befehle zurück (Start/Stop, Suche an/aus, Preis, neue Suche per Link, Fund ausblenden). Dazwischen sitzt die **Brücke** (`bruecke.py`, kommt von der Website, nicht aus diesem Repo): Sie läuft auf dem Pi, fragt alle 15 Sekunden das Dashboard unter `http://127.0.0.1:5001` ab und redet mit `/api/sniper` der Website. Der Bot selbst braucht keinen Zugang zur Website. Weil das Dashboard nur auf `127.0.0.1` lauscht, muss die Brücke auf demselben Gerät laufen wie der Bot.
+
+1. Auf der Website unter *Snipebot* „Schlüssel erstellen“ tippen → `bruecke.json` wird heruntergeladen.
+2. Auf dem Pi:
+   ```bash
+   mkdir -p ~/snipebot-bruecke && cd ~/snipebot-bruecke
+   curl -fsSLO https://reseller-website-6ipw.netlify.app/tools/snipebot-bruecke/bruecke.py
+   # bruecke.json vom Handy/PC hierher kopieren, z. B. scp bruecke.json justinhennig@<pi>:~/snipebot-bruecke/
+   ```
+3. In `~/VintedSniperBot/config.json` unter `"settings"` den Eintrag `"funde_in_app": true` setzen (sonst kommen keine Funde an), dann `sudo systemctl restart vintedbot`.
+4. Brücke als Dienst starten:
+   ```bash
+   sudo cp ~/VintedSniperBot/deploy/snipebot-bruecke.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now snipebot-bruecke
+   journalctl -u snipebot-bruecke -f            # Brücken-Log
+   ```
 
 ---
 

@@ -125,7 +125,7 @@ def sent_listing(listing_id: str) -> dict:
         return _load(SENT_FILE, {}).get(str(listing_id)) or {}
 
 
-# Saves a 👍 ("gut") or 👎 ("schlecht") for a sent listing — from Telegram or the website.
+# Saves a 👍 ("gut") or 👎 ("schlecht") for a sent listing (Telegram).
 def save_vote(listing_id: str, vote: str, chat: str) -> None:
     with _lock:
         votes = _load(VOTES_FILE, {})

@@ -22,7 +22,7 @@ def write_json(path: Path, data, **dump_args) -> None:
         tmp.unlink(missing_ok=True)
 
 
-# One block of credentials.json ("gemini", "github", "website" …), {} if the
+# One block of credentials.json ("gemini", "github", "fliptrack" …), {} if the
 # file or block is missing or unreadable. Re-read only when the file changed.
 def credentials(block: str) -> dict:
     try:

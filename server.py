@@ -364,6 +364,18 @@ def api_searches_price():
     return _update_config_response(change)
 
 
+# Adds a search from a Vinted catalog link, like pasting it in Telegram
+# (used by the Snipebot bridge of the reseller website). "name" is optional.
+@app.route("/api/searches/add", methods=["POST"])
+def api_searches_add():
+    data = request.get_json(silent=True) or {}
+    link = CATALOG_URL_RE.search(str(data.get("url") or ""))
+    if not link:
+        return jsonify({"ok": False, "error": "Kein Vinted-Suchlink (vinted.de/catalog?…)"}), 400
+    added, reply = _add_search_from_link(link.group(0), f"{str(data.get('name') or '')[:120]} {link.group(0)}")
+    return jsonify({"ok": added, ("message" if added else "error"): reply}), 200 if added else 400
+
+
 # Clears the seen listings in memory and on disk, so every search starts with a
 # fresh first run. Waits for a running search cycle to finish first — an
 # in-flight search would otherwise write the IDs it just saw back into the
@@ -675,24 +687,13 @@ def _telegram_poll_loop() -> None:
                 logger.exception(f"Failed to handle Telegram update {update.get('update_id')}")
 
 
-# A command typed on the website's Snipebot page: handled as if the first
-# recipient (the owner) had written it in Telegram, so the reply lands there too.
-def _website_text(text: str) -> None:
-    tg_config = _config.get("telegram", {})
-    chats = configured_chat_ids(tg_config)
-    if not tg_config.get("bot_token") or not chats:
-        return
-    update = {"message": {"chat": {"id": chats[0]}, "text": text, "from": {"first_name": "Website"}}}
-    _handle_update(tg_config["bot_token"], update, set(chats))
-
-
 # Creates a search from a Vinted catalog link sent via Telegram and saves it
 # to config.json. Text around the link becomes the search name
-# ("Samba LT https://…"); without it the search text is used. Returns the reply.
-def _add_search_from_link(url: str, raw_text: str) -> str:
+# ("Samba LT https://…"); without it the search text is used. Returns (added, reply).
+def _add_search_from_link(url: str, raw_text: str) -> tuple[bool, str]:
     search, ignored = search_from_url(url)
     if not has_search_criteria(search):
-        return "Der Link enthält weder Suchbegriff noch Filter — bitte auf Vinted erst eine Suche einstellen."
+        return False, "Der Link enthält weder Suchbegriff noch Filter — bitte auf Vinted erst eine Suche einstellen."
 
     def change(config):
         existing = {search_name(s).lower() for s in config.get("searches", [])}
@@ -706,9 +707,9 @@ def _add_search_from_link(url: str, raw_text: str) -> str:
     try:
         name = _update_config(change)
     except _ConfigAbort as exc:
-        return exc.message
+        return False, exc.message
     except Exception as exc:
-        return f"Fehler beim Speichern: {exc}"
+        return False, f"Fehler beim Speichern: {exc}"
 
     labels = {"catalog_ids": "Kategorien", "brand_ids": "Marken", "size_ids": "Größen",
               "status_ids": "Zustände", "color_ids": "Farben", "material_ids": "Materialien"}
@@ -725,7 +726,7 @@ def _add_search_from_link(url: str, raw_text: str) -> str:
     if ignored:
         lines.append(f"⚠️ Nicht unterstützt und ignoriert: {', '.join(ignored)}")
     lines.append("Beim ersten Durchlauf werden die vorhandenen Inserate nur als gesehen markiert, danach kommen neue.")
-    return "\n".join(lines)
+    return True, "\n".join(lines)
 
 
 # Reacts to a single Telegram update (a text command).
@@ -774,7 +775,7 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
     # A pasted Vinted catalog link adds it as a new search
     link = CATALOG_URL_RE.search(raw_text)
     if link:
-        send_telegram_message(reply_config, _add_search_from_link(link.group(0), raw_text))
+        send_telegram_message(reply_config, _add_search_from_link(link.group(0), raw_text)[1])
         return
 
     # stop/start only pause this chat's notifications — the search keeps running
@@ -896,9 +897,6 @@ if __name__ == "__main__":
         logger.info("Nur-App mode (credentials.json telegram_konto): no own bot, no Telegram polling")
     else:
         threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
-        # Snipebot page of the reseller website: chat copy + commands/👍👎 typed there
-        from bot import website
-        website.start(_website_text, lambda lid, vote: bewertung.save_vote(lid, vote, "website"))
     # Suggestions whose GitHub issue couldn't be created before the restart
     threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()
 

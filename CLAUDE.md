@@ -33,7 +33,6 @@ Wenn nach offenem Feedback gefragt wird oder du nach Arbeit suchst:
 | `bot/feedback.py` | Vorschläge in `data/feedback.json` speichern und als GitHub-Issue anlegen (mit Nachholen bei Fehlern) |
 | `bot/analyse.py` | 6-Punkte-KI-Analyse eines Treffers (Gemini, `settings.ki_analyse`, `min_gewinn_eur`) |
 | `bot/funde.py`, `bot/chatlog.py` | Treffer merken und Telegram-Chat mitschreiben für die App-Seite „Telegram“, „In Zentrale“ übernehmen (`settings.funde_in_app`, `telegram_meldungen`) |
-| `bot/website.py` | Bot-Chat auf der Reseller-Website (Seite „Snipebot“): Chat nach Firestore schreiben, Befehle und 👍/👎 von dort holen (`credentials.json` → `website`) |
 | `bot/tgkonto.py` | „Nur-App“-Modus für den PC: Bot läuft auf dem Pi, die App liest per Telegram-Konto (Telethon, `credentials.json` → `telegram_konto`) den Chat mit dem Pi-Bot 1:1 mit; dann kein eigenes Polling/Suchen auf dem PC |
 | `fotos/pipeline.py` | Bildbearbeitung: Freistellen (rembg), Beton-Boden mit Perspektive/Licht, läuft im Kindprozess |
 | `zentrale/` | Listing-Zentrale: `store.py` (data/zentrale/zentrale.json), `web.py` (Flask), `ki.py` (Listing-Daten aus Fotos), `fotojob.py` (Tab „Fotos“: Upload → Bildbearbeitung), `preischeck.py` (Knopf „Lohnt sich das?“ an Funden, nur auf Knopfdruck, nicht bei HOT), `chat.py` (KI-Chat über kostenloses Gemini), `vintedstats.py` (Aufrufe/Favoriten der eigenen Anzeigen von der öffentlichen Seite), `suchtipps.py` (KI-Vorschläge für Sniper-Suchen), `backup.py` (tägliches Backup nach OneDrive bzw. data/backup) |

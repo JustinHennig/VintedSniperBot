@@ -1,0 +1,16 @@
+[Unit]
+Description=Snipebot-Bruecke (VintedSniperBot <-> Reseller-Website)
+After=network-online.target vintedbot.service
+Wants=network-online.target
+
+[Service]
+User=justinhennig
+# bruecke.py and bruecke.json come from the website (Snipebot page), not from this repo
+WorkingDirectory=/home/justinhennig/snipebot-bruecke
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=/usr/bin/python3 /home/justinhennig/snipebot-bruecke/bruecke.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
