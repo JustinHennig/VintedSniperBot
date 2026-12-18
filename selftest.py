@@ -173,6 +173,8 @@ assert reseller_name_word("totorevint", SELLER_NAME_WORDS) == "vint"
 assert reseller_name_word("Friperie_Lea", SELLER_NAME_WORDS) == "frip"
 assert reseller_name_word("marie_vinted", SELLER_NAME_WORDS) is None
 assert reseller_name_word("louis12087557", SELLER_NAME_WORDS) is None
+assert reseller_name_word("pingu87_second_hand", SELLER_NAME_WORDS) == "secondhand"
+assert reseller_name_word("retro.finds", SELLER_NAME_WORDS) == "retro"
 
 # Shared requests: same filters except brand/price group together; each search
 # gets only its brand and price range back
@@ -342,4 +344,17 @@ assert _br.run_cmd("http://127.0.0.1:9", {"type": "nope"}) == (False, "Unbekannt
 assert _br.run_cmd("http://127.0.0.1:9", {"type": "stop"})[0] is False
 assert [x["id"] for x in _br.recent_finds([{"id": "neu", "seen": 1000 * 86400}, {"id": "alt", "seen": 997 * 86400}, {"id": "ohne"}], 1001 * 86400)] == ["neu"]
 
+# Telegram reply "sperr verkäufer" blocks the seller of the replied notification
+import tempfile, server as _srv2
+from bot import main as _mn
+_tmp = tempfile.mkdtemp()
+_saved = _mn.SELLER_BLOCK_FILE, _srv2.bewertung.sent_listing
+_mn.SELLER_BLOCK_FILE = f"{_tmp}/gesperrt.json"
+_srv2.bewertung.sent_listing = lambda i: {"verkaeufer": "pingu87_second_hand"} if i == "5" else {}
+assert _srv2._is_block_seller("sperr den verkäufer ist ein reseller") and not _srv2._is_block_seller("sperren levis: 512")
+assert "gesperrt" in _srv2._block_replied_seller({"caption": "L: J\nhttps://www.vinted.de/items/5-jeans"})
+assert "schon gesperrt" in _srv2._block_replied_seller({"text": "x\nhttps://www.vinted.de/items/5-jeans"})
+assert "kein Verkäufer" in _srv2._block_replied_seller({"text": "x\nhttps://www.vinted.de/items/6-jeans"})
+assert "pingu87_second_hand" in _mn.blocked_seller_names({})
+_mn.SELLER_BLOCK_FILE, _srv2.bewertung.sent_listing = _saved
 print("selftest OK")

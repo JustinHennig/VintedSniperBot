@@ -19,6 +19,7 @@ from bot.main import (
     CONFIG_FILE,
     MIN_INTERVAL_MINUTES,
     SEEN_FILE,
+    block_seller,
     config_without_credentials,
     in_quiet_hours,
     load_config,
@@ -463,7 +464,8 @@ _COMMANDS_HELP = (
     "\n"
     "Als Antwort auf eine Angebots-Meldung:\n"
     "• fliptrack [preis] [zustand 1–6] — in FlipTrack eintragen "
-    "(ohne Angaben: Gesamtpreis aus der Meldung, Zustand laut Vinted)\n"
+    "(ohne Angaben: Gesamtpreis aus der Meldung, Zustand Gut)\n"
+    "• sperr verkäufer — Verkäufer sperren, seine Angebote kommen nicht mehr\n"
     "\n"
     "Jeder andere Text wird als Verbesserungsvorschlag gespeichert. "
     "Antworte auf eine Angebots-Meldung, damit die Anzeige mitgespeichert wird."
@@ -487,6 +489,27 @@ def _replied_listing(reply: dict) -> Optional[dict]:
         "url": url.group(0) if url else "",
         "message": body,
     }
+
+
+# Reply "sperr verkäufer" / "Sperr den Verkäufer, ist ein Reseller" to a notification
+def _is_block_seller(text: str) -> bool:
+    return text.startswith("sperr") and any(w in text for w in ("verkäufer", "verkaeufer", "reseller"))
+
+
+# Blocks the seller of the notification replied to; returns the answer for the chat.
+def _block_replied_seller(reply: dict) -> str:
+    body = reply.get("text") or reply.get("caption") or ""
+    item = re.search(r"/items/(\d+)", body)
+    seller = bewertung.sent_listing(item.group(1)).get("verkaeufer") if item else ""
+    if not seller:
+        return "Zu dieser Meldung ist kein Verkäufer gespeichert — antworte auf eine neuere Angebots-Meldung."
+    try:
+        added = block_seller(seller)
+    except (OSError, ValueError):
+        logging.getLogger("server").exception("Blocking seller failed")
+        return "⚠️ Verkäufer konnte nicht gesperrt werden."
+    return f"🚫 Verkäufer '{seller}' gesperrt — seine Angebote kommen nicht mehr." if added \
+        else f"Verkäufer '{seller}' ist schon gesperrt."
 
 
 # Saves a suggestion, uploads it as a GitHub issue and confirms it in the chat.
@@ -763,6 +786,9 @@ def _handle_update(token: str, update: dict, allowed: set[str]) -> None:
     # A reply to a bot message is a suggestion, even if it reads like a command —
     # except "fliptrack", which saves the listing to FlipTrack
     reply = message.get("reply_to_message")
+    if reply and _is_block_seller(text):
+        send_telegram_message(reply_config, _block_replied_seller(reply))
+        return
     if reply and text.startswith("fliptrack"):
         threading.Thread(target=_save_to_fliptrack, args=(token, reply_config, text, reply), daemon=True).start()
         return

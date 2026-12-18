@@ -156,10 +156,10 @@ python server.py
 | `ziel_pro_stunde`         | Automatische Strenge: Wie viele Meldungen pro Stunde gewünscht sind. Alle 10 Minuten wird `min_gesamt` um 0,5 erhöht (zu viele) oder gesenkt (zu wenige). Der aktuelle Wert steht in `data/auto_strenge.json`. `0` = aus | `0` |
 | `min_gesamt_untergrenze`  | Tiefster Wert, auf den die automatische Strenge `min_gesamt` senkt | `2` |
 | `min_gesamt_obergrenze`   | Höchster Wert, auf den die automatische Strenge `min_gesamt` hebt | `9.5` |
-| `verkaeufer_name_woerter` | Steht eines dieser Wörter im Verkäufernamen (z. B. „vintagestore“, „totorevint“, „retro_finds“, „friperie_lea“), gilt er als Reseller. „vinted“ im Namen zählt nicht | `["vint", "retro", "thrift", "frip", "archive", "resell", "secondhand", "2ndhand"]` |
+| `verkaeufer_name_woerter` | Steht eines dieser Wörter im Verkäufernamen (z. B. „vintagestore“, „totorevint“, „retro_finds“, „friperie_lea“), gilt er als Reseller. Trennzeichen zählen nicht („pingu87_second_hand“ = „secondhand“), „vinted“ im Namen auch nicht | `["vint", "retro", "thrift", "frip", "archive", "resell", "secondhand", "2ndhand"]` |
 | `max_emojis`              | Ab so vielen Emojis in Titel + Beschreibung gilt ein Inserat als Reseller (0 = aus). Die KI sortiert außerdem Inserate aus, deren Titelbild das Teil getragen zeigt | `5` |
 | Immer aktiv | Rabatt für Follower in Titel/Beschreibung = Reseller; die KI sortiert Titelbilder auf reinweißem Hintergrund aus | |
-| `verkaeufer_gesperrt` | Verkäufernamen, deren Inserate nie gemeldet werden (z. B. erkannte Reseller). Zusätzlich gilt die Liste in `data/gesperrte_verkaeufer.json`, die im laufenden Betrieb ergänzt werden kann (ohne Neustart) | `["val35140"]` |
+| `verkaeufer_gesperrt` | Verkäufernamen, deren Inserate nie gemeldet werden (z. B. erkannte Reseller). Zusätzlich gilt die Liste in `data/gesperrte_verkaeufer.json`, die im laufenden Betrieb ergänzt werden kann (ohne Neustart) — in Telegram per Antwort „sperr verkäufer“ auf eine Angebots-Meldung | `["val35140"]` |
 | `schnell_verkauft_minuten` | Jedes frische Inserat der Suchen (ohne weitere Regeln) wird nach so vielen Minuten nochmal geprüft; ist es dann verkauft, kommt eine kurze 💨-Meldung. Zum Lernen, was schnell weggeht. `0` = aus | `0` |
 | `angebot_rabatt_prozent`  | Knopf 💬 Preisvorschlag: so viel Prozent unter dem gemeldeten Preis wird geboten (braucht `vinted` in `credentials.json`) | `20` |
 | `nachricht_verkaeufer`    | Text, den der Knopf 📏 Maße fragen an den Verkäufer schickt | Frage nach Maßen |

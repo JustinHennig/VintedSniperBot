@@ -96,6 +96,26 @@ def blocked_seller_names(settings: dict | None) -> set[str]:
     return own | _seller_file["names"]
 
 
+# Adds a seller to SELLER_BLOCK_FILE (Telegram: reply "sperr verkäufer" to a
+# notification). False if the seller was already blocked.
+_seller_block_lock = Lock()
+
+
+def block_seller(name: str) -> bool:
+    name = name.strip()
+    path = project_path(SELLER_BLOCK_FILE)
+    with _seller_block_lock:
+        try:
+            names = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            names = []
+        if name.lower() in {str(n).strip().lower() for n in names}:
+            return False
+        write_json(path, names + [name], indent=2, ensure_ascii=False)
+    logger.info(f"Seller '{name}' blocked via Telegram")
+    return True
+
+
 # Quick sales: every fresh listing (whatever the rules say) is looked at again
 # "schnell_verkauft_minuten" after the bot first saw it. If it is sold by then,
 # a short note goes to Telegram — to learn which items sell fastest.

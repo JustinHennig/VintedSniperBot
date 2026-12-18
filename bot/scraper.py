@@ -726,7 +726,8 @@ SELLER_NAME_WORDS = ["vint", "retro", "thrift", "frip", "archive", "resell",
 
 
 def reseller_name_word(seller_name: str, words: list[str]) -> Optional[str]:
-    name = (seller_name or "").lower().replace("vinted", "")
+    # Separators don't count: "pingu87_second_hand", "retro.finds" match like "secondhand"
+    name = re.sub(r"[^a-z0-9äöüß]", "", (seller_name or "").lower()).replace("vinted", "")
     return next((w for w in _keywords(words) if w.lower() in name), None)
 
 
