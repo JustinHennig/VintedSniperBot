@@ -70,8 +70,23 @@ msg = format_listing_message(Listing(
     seller_name="louis", seller_rating=5.0, seller_review_count=2, preferred=["diesel"]), "Diesel Jeans")
 item = fliptrack.listing_from_message(msg)
 assert (item["title"], item["price"], item["brand"], item["size"], item["condition"], item["url"]) == \
-    ("Jean Diesel - taille L", 21.2, "Diesel", "L", 1, "https://www.vinted.de/items/9-jean"), item
-assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: louis · 5,0 (2 Bewertungen)", item["notes"]
+    ("Jean Diesel - taille L", 21.2, "Diesel", "L", None, "https://www.vinted.de/items/9-jean"), item
+assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: 5,0", item["notes"]
+# Short format: only the total price, no emojis, no condition, no seller name or review count
+assert msg.splitlines()[:4] == ["Diesel Jeans: Jean Diesel - taille L", "Bevorzugt: diesel",
+                                "ab 21,20 € gesamt · Diesel · Größe L", "★★★★★ 5,0"], msg
+assert "Sehr gut" not in msg and "louis" not in msg and "Bewertung" not in msg
+_k = Listing("16", "J", 10.0, "u", "", shipping_price=4.0)
+_k.ki = {"typ": "jeans", "y2k_score": 7, "waschung": "hell", "gesamt": 9.5, "kurz": "Ein KI-Satz."}
+_m = format_listing_message(_k, "L")
+assert "Gesamt 9.5/10 · Waschung 7/10 · helle Waschung" in _m and "KI-Satz" not in _m and "🔥" not in _m, _m
+assert fliptrack.listing_from_message(_m)["price"] == 14.0
+assert "12,25 € + Versand" in format_listing_message(Listing("17", "J", 11.0, "u", "", total_price=12.25), "L")
+# Notifications sent before the short format are still read back
+_old = ("⭐ Diesel Jeans: Jean Diesel\n💶 15,00 € (mit Käuferschutz 16,45 €)\n🚚 Versand ab 4,75 € · Gesamt ab 21,20 €\n"
+        "🏷️ Diesel · Größe L · Sehr gut\n👤 louis · ★★★★★ 5,0 (2 Bewertungen)\nhttps://www.vinted.de/items/9")
+_p = fliptrack.listing_from_message(_old)
+assert (_p["price"], _p["item_price"], _p["brand"], _p["size"], _p["condition"]) == (21.2, 15.0, "Diesel", "L", 1), _p
 assert fliptrack.listing_from_message("Samba: Adidas Samba\n💶 4,00 €\n🏷️ Gut\nhttps://x")["price"] == 4.0
 # No size warning any more (removed on request); the title is still parsed
 _m = format_listing_message(Listing("11", "Jeans", 9.0, "https://x/11", "", size="W29 | DE 44"), "Levis")
@@ -238,7 +253,7 @@ from zentrale import preischeck as _pc  # noqa: F401 — must import (uses flipt
 _hot = format_listing_message(Listing("21", "Diesel Zatiny", 18.0, "https://www.vinted.de/items/21-x", "",
                                       brand="Diesel", hot=True, favourite_count=4, age_hours=0.01), "Diesel Jeans")
 _p = fliptrack.listing_from_message(_hot)
-assert (_p["title"], _p["search"], _p["brand"], _p["item_price"]) == ("Diesel Zatiny", "Diesel Jeans", "Diesel", 18.0), _p
+assert (_p["title"], _p["search"], _p["brand"], _p["price"]) == ("Diesel Zatiny", "Diesel Jeans", "Diesel", 18.0), _p
 assert fliptrack.is_hot(_hot) and not fliptrack.is_hot(format_listing_message(Listing("22", "J", 9.0, "u", ""), "L"))
 
 # Long photo captions keep the link at the end, within Telegram's limit (emoji count twice)

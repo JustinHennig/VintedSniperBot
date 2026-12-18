@@ -92,8 +92,13 @@ def parse_args(text: str) -> tuple[Optional[float], Optional[int]]:
 
 _EURO_RE = r"(\d+(?:\.\d{3})*,\d{2}) €"
 _EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍★☆]")
-# Notification lines kept in FlipTrack's notes: ⭐ preferred, 👤 seller, AI verdict
-_NOTE_PREFIXES = {"⭐ Bevorzugt": "", "👤": "Verkäufer: ", "👖": "KI: ", "👕": "KI: ", "🧥": "KI: ", "🤖": "KI: "}
+# Notification lines kept in FlipTrack's notes: preferred, seller, AI verdict
+# (with emoji: format before 2026-12-18)
+_NOTE_PREFIXES = {"⭐ Bevorzugt": "", "👤": "Verkäufer: ", "👖": "KI: ", "👕": "KI: ", "🧥": "KI: ", "🤖": "KI: ",
+                  "Bevorzugt: ": "", "★": "Verkäufer: ", "☆": "Verkäufer: ", "Gewerblich": "Verkäufer: ",
+                  "Gesamt ": "KI: ", "Waschung ": "KI: ", "Fell": "KI: ", "guter Print": "KI: "}
+# Price part of the short format's first line: "ab 21,20 € gesamt", "12,25 € + Versand"
+_PRICE_PART_RE = re.compile(r"^(?:ab )?(\d+(?:\.\d{3})*,\d{2}) € (?:gesamt|\+ Versand)$")
 
 
 def _euro(text: str) -> float:
@@ -143,8 +148,14 @@ def listing_from_message(body: str) -> dict:
                 listing["item_price"] = _euro(prices[0])
         elif line.startswith("🚚") and "Gesamt" in line:
             listing["price"] = _euro(re.findall(_EURO_RE, line.split("Gesamt", 1)[1])[0])
-        elif line.startswith("🏷️"):
-            for part in line[len("🏷️"):].split(" · "):
+        elif line.startswith("🏷️") or _PRICE_PART_RE.match(line.split(" · ")[0]) \
+                or line.split(" · ")[0] == "Preis unbekannt":
+            parts = line.removeprefix("🏷️").split(" · ")
+            m = _PRICE_PART_RE.match(parts[0])
+            if m or parts[0] == "Preis unbekannt":  # short format: total price, brand, size
+                listing["price"] = _euro(m.group(1)) if m else None
+                parts = parts[1:]
+            for part in parts:
                 part = part.strip()
                 if part.startswith("Größe "):
                     listing["size"] = part[len("Größe "):]

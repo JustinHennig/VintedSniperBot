@@ -443,7 +443,7 @@ _COMMANDS_HELP = (
     "• preis <name> <min> <max> — Preisspanne setzen\n"
     "• sperren <name>: wort1, wort2 — Inserate mit diesen Wörtern im Titel nicht melden\n"
     "• entsperren <name>: wort — Sperrwort wieder entfernen\n"
-    "• bevorzugen <name>: wort1, wort2 — Treffer mit diesen Wörtern mit ⭐ markieren\n"
+    "• bevorzugen <name>: wort1, wort2 — Treffer mit diesen Wörtern als „Bevorzugt“ markieren\n"
     "• nicht bevorzugen <name>: wort — ⭐-Wort wieder entfernen\n"
     "• wörter <name> — Sperr- und ⭐-Wörter einer Suche anzeigen\n"
     "• Vinted-Link schicken — neue Suche anlegen (optional mit Namen davor, z.B. 'Samba LT https://www.vinted.de/catalog?…')\n"

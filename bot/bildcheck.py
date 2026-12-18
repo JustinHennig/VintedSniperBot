@@ -529,19 +529,16 @@ def format_lines(verdict: dict | None) -> list[str]:
         if verdict.get("fit") and verdict["fit"] != "unbekannt":
             tags.append(verdict["fit"].capitalize())
         total = verdict.get("gesamt")
-        fire = " 🔥" if total is not None and total >= 9 else ""
-        head = f"Gesamt {total:g}/10{fire} · " if total is not None else ""
-        lines = [f"👖 {head}Waschung {score}/10 · {' · '.join(tags)}"]
+        head = f"Gesamt {total:g}/10 · " if total is not None else ""
+        lines = [f"{head}Waschung {score}/10 · {' · '.join(tags)}"]
     elif verdict["typ"] == "hoodie":
         tags = (["Fell/Teddy"] if verdict.get("fell") else []) + (["guter Print"] if verdict.get("guter_print") else [])
-        lines = [f"👕 {' · '.join(tags)}"]
+        lines = [" · ".join(tags)] if tags else []
     else:
         fur = []
         if verdict.get("fell_innen"):
             fur.append("Fell innen")
         if verdict.get("fellkragen"):
             fur.append("Fellkragen")
-        lines = [f"🧥 {' · '.join(fur)}" if fur else "🧥 ❓ Fell auf den Fotos nicht erkennbar"]
-    if verdict.get("kurz"):
-        lines.append(f"🤖 {verdict['kurz']}")
+        lines = [" · ".join(fur) if fur else "Fell auf den Fotos nicht erkennbar"]
     return lines

@@ -121,61 +121,39 @@ def _stars(rating: float) -> str:
     return "★" * full + "☆" * (5 - full) + f" {rating:.1f}".replace(".", ",")
 
 
-# Returns formatted Telegram message body for a listing, e.g.
+# Returns formatted Telegram message body for a listing, kept short on request
+# (no emojis, no condition, no seller name or review count), e.g.
 #   Diesel Jeans Herren: Jean Diesel - taille L
-#   💶 15,00 € (mit Käuferschutz 16,45 €)
-#   🚚 Versand ab 4,75 € · Gesamt ab 21,20 €
-#   🏷️ Diesel · Größe L · Sehr gut
-#   👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)
+#   ab 21,20 € gesamt · Diesel · Größe L
+#   ★★★★★ 5,0
+# The price is the total incl. buyer protection and shipping. Read back by
+# fliptrack.listing_from_message: change both together.
 def format_listing_message(listing: Listing, search_name: str) -> str:
     lines = [f"{search_name}: {listing.title}"]
     if listing.preferred:
-        lines[0] = f"⭐ {lines[0]}"
-        lines.append(f"⭐ Bevorzugt: {', '.join(listing.preferred)}")
+        lines.append(f"Bevorzugt: {', '.join(listing.preferred)}")
 
-    if listing.price is not None:
-        price_line = f"💶 {_eur(listing.price)}"
-        if listing.total_price is not None:
-            price_line += f" (mit Käuferschutz {_eur(listing.total_price)})"
-        lines.append(price_line)
-        # Deal badge without AI: well under what this search's finds usually cost
-        typical = bewertung.typical_price(search_name) if listing.price else None
-        if typical and listing.price <= typical * DEAL_RATIO:
-            lines.append(f"📉 {round((1 - listing.price / typical) * 100)} % unter dem üblichen Preis "
-                         f"dieser Suche ({_eur(typical)})")
+    base = listing.total_price if listing.total_price is not None else listing.price
+    if base is None:
+        price = "Preis unbekannt"
+    elif listing.shipping_price is None:
+        price = f"{_eur(base)} + Versand"
     else:
-        lines.append("💶 Preis unbekannt")
+        ab = "ab " if listing.shipping_from and listing.shipping_price else ""
+        price = f"{ab}{_eur(base + listing.shipping_price)} gesamt"
+    size = f"Größe {listing.size}" if listing.size else ""
+    lines.append(" · ".join(d for d in (price, listing.brand, size) if d))
+    # Deal badge without AI: well under what this search's finds usually cost
+    typical = bewertung.typical_price(search_name) if listing.price else None
+    if typical and listing.price <= typical * DEAL_RATIO:
+        lines.append(f"{round((1 - listing.price / typical) * 100)} % unter dem üblichen Preis "
+                     f"dieser Suche ({_eur(typical)})")
 
-    if listing.shipping_price is not None:
-        if listing.shipping_price == 0:
-            shipping_line = "🚚 Versand kostenlos"
-        else:
-            ab = "ab " if listing.shipping_from else ""
-            shipping_line = f"🚚 Versand {ab}{_eur(listing.shipping_price)}"
-        base = listing.total_price if listing.total_price is not None else listing.price
-        if base is not None and listing.shipping_price:
-            shipping_line += f" · Gesamt {ab}{_eur(base + listing.shipping_price)}"
-        lines.append(shipping_line)
-    else:
-        lines.append("🚚 Versandkosten unbekannt")
-
-    details = [listing.brand, f"Größe {listing.size}" if listing.size else "", listing.condition]
-    details = [d for d in details if d]
-    if details:
-        lines.append(f"🏷️ {' · '.join(details)}")
-
-    # Seller line, e.g. "👤 louis12087557 · ★★★★★ 5,0 (2 Bewertungen)"
-    seller = [listing.seller_name] if listing.seller_name else []
-    if listing.seller_review_count:
-        word = "Bewertung" if listing.seller_review_count == 1 else "Bewertungen"
-        seller.append(f"{_stars(listing.seller_rating or 0)} ({listing.seller_review_count} {word})")
-    elif listing.seller_review_count == 0:
-        seller.append("noch keine Bewertungen")
+    seller = [_stars(listing.seller_rating or 0)] if listing.seller_review_count else []
     if listing.is_business:
-        seller.append("🏢 Gewerblich")
+        seller.append("Gewerblich")
     if seller:
-        lines.append(f"👤 {' · '.join(seller)}")
-
+        lines.append(" · ".join(seller))
 
     if listing.hot:
         # Same eye-catching banner as the quick-sale note, in yellow: act fast
@@ -186,14 +164,11 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
                      "🏃 sofort geschickt, ohne Regeln & KI",
                      "🟨🟨🟨🟨🟨🟨🟨🟨", ""]
     if listing.cheap:
-        lines[0] = f"💸 {lines[0]}"
-        lines.append("💸 Sehr günstig — ohne Regeln & KI geschickt")
+        lines.append("Sehr günstig — ohne Regeln & KI geschickt")
     if listing.ungeprueft:
-        lines.append("⚠️ ungeprüft – KI nicht erreichbar")
+        lines.append("ungeprüft – KI nicht erreichbar")
     lines.extend(ki_lines(listing.ki))
     lines.extend(analyse.format_lines(getattr(listing, "analyse", None)))
-    if listing.ki and (listing.ki.get("gesamt") or 0) >= 9:
-        lines[0] = f"🔥 {lines[0]}"
 
     lines.append(listing.url)
 

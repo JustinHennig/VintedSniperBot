@@ -264,7 +264,8 @@
         "chino",
         "chinos",
         "cargo",
-        "signature"
+        "signature",
+        "512"
       ],
       "enabled": true,
       "color_ids": [
@@ -275,7 +276,6 @@
       ],
       "keywords_preferred": [
         "507",
-        "512",
         "514",
         "527",
         "copper",
@@ -718,7 +718,13 @@
       "tuta",
       "chino",
       "chinos",
-      "cargo"
+      "cargo",
+      "jeansrock",
+      "minirock",
+      "skirt",
+      "jupe",
+      "gonna",
+      "falda"
     ],
     "ziel_pro_stunde": 0,
     "min_gesamt_untergrenze": 2,
