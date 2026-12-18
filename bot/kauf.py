@@ -13,7 +13,7 @@
 # offers on core.<domain>, the rest on www. Vinted's answer on failure goes to logs/bot.log.
 # No instant buy: Vinted's checkout needs an Incognia device token that only a real
 # browser/app produces (403 without it; Vintrack buys through a browser extension).
-# Buying is the "🛒 Kaufen" link to Vinted's own checkout (bot/notifier.py).
+# Buying is the "🛒 Kaufen" link to the item page in Vinted's app (bot/notifier.py).
 import json
 import logging
 import re

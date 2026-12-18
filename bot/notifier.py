@@ -231,11 +231,11 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
-    # "Kaufen" opens Vinted's checkout for this item; with a Vinted login also
-    # instant buy, offer and question to the seller (bot/kauf.py). Own rows: a vote
-    # replaces only the 👍/👎 row; 👍/👎 taps are saved as feedback (bot/bewertung.py)
-    buy_link = [{"text": "🛒 Kaufen", "url": f"{BASE_URL}/transaction/buy/new?source_screen=item"
-                                            f"&transaction%5Bitem_id%5D={listing.listing_id}"}]
+    # "Kaufen" opens the item page (on a phone: the Vinted app, "Kaufen" is one tap
+    # there); Vinted has no fixed checkout link any more. With a Vinted login also
+    # offer and question to the seller (bot/kauf.py). Own rows: a vote replaces
+    # only the 👍/👎 row; 👍/👎 taps are saved as feedback (bot/bewertung.py)
+    buy_link = [{"text": "🛒 Kaufen", "url": f"{BASE_URL}/items/{listing.listing_id}"}]
     rows = [buy_link, *kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]
     extra = {"reply_markup": {"inline_keyboard": rows}}
     bewertung.remember_sent(listing, search_name)

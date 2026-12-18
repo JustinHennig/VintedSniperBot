@@ -56,7 +56,7 @@ Erstelle eine Datei `credentials.json` im Projektordner (wird von Git ignoriert)
   - **💬 Preisvorschlag** bietet `angebot_rabatt_prozent` weniger als den gemeldeten Preis (auf 50 Cent abgerundet).
   - **📏 Maße fragen** schickt `nachricht_verkaeufer` an den Verkäufer.
 
-  Einen Sofortkauf vom Pi aus gibt es nicht: Vinteds Checkout verlangt ein Geräte-Token der Betrugsprüfung (Incognia), das nur ein echter Browser bzw. die App erzeugt — ohne lehnt Vinted mit HTTP 403 ab. Gekauft wird über **🛒 Kaufen** (öffnet Vinteds Kaufseite).
+  Einen Sofortkauf vom Pi aus gibt es nicht: Vinteds Checkout verlangt ein Geräte-Token der Betrugsprüfung (Incognia), das nur ein echter Browser bzw. die App erzeugt — ohne lehnt Vinted mit HTTP 403 ab. Gekauft wird über **🛒 Kaufen**: öffnet das Inserat (auf dem Handy in der Vinted-App), dort ist „Kaufen“ ein Tipp. Einen festen Link direkt zur Kaufseite gibt es bei Vinted nicht mehr.
 
   Benutzt Vinteds interne Schnittstelle so wie [Vintrack](https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor) (seit Dezember 2026: `core.vinted.de`, `api.vinted.de/messaging`). Verstößt gegen die Nutzungsbedingungen, das Konto kann gesperrt werden. Läuft der Login ab, erneuert der Bot ihn selbst (gespeichert in `data/vinted_login_<id>.json`); klappt das nicht, Cookie neu kopieren. Meldet der Bot „Bot-Schutz“: auf dem Pi `.venv/bin/pip install curl_cffi` — dann gibt er sich als Chrome aus (absichtlich nicht in `requirements.txt`, weil ein fehlgeschlagenes `pip install` die Updates auf dem Pi blockiert).
 
