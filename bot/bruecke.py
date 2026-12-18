@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 INTERVAL = 15    # seconds between two rounds
 MAX_FUNDE = 120  # newest finds that go to the website
+MAX_TAGE = 2     # older finds are mostly sold already and stay off the website
 FUND_FIELDS = ("id", "suche", "title", "brand", "size", "condition", "price",
                "kosten", "url", "image", "seen", "status")
 
@@ -39,6 +40,12 @@ def _call(method: str, url: str, body=None, headers=None, timeout=20) -> tuple[i
     return r.status_code, data if isinstance(data, dict) else {"_list": data}
 
 
+def recent_finds(funde: list, now: float) -> list:
+    """Finds of the last MAX_TAGE days ("seen" = when the bot found it), trimmed for the website."""
+    cutoff = now - MAX_TAGE * 86400
+    return [{k: x.get(k) for k in FUND_FIELDS} for x in funde if (x.get("seen") or 0) >= cutoff][:MAX_FUNDE]
+
+
 def read_bot(bot: str) -> dict:
     state = {"bot_online": False, "bruecke": "bot"}
     try:
@@ -54,7 +61,7 @@ def read_bot(bot: str) -> dict:
         code, f = _call("GET", bot + "/api/funde", timeout=8)
         state["funde_aktiv"] = code == 200 and bool(f.get("enabled"))
         if state["funde_aktiv"]:
-            state["funde"] = [{k: x.get(k) for k in FUND_FIELDS} for x in (f.get("funde") or [])[:MAX_FUNDE]]
+            state["funde"] = recent_finds(f.get("funde") or [], time.time())
     except requests.RequestException:
         state["funde_aktiv"] = False
     return state

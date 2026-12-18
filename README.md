@@ -225,7 +225,7 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 
 ### Reseller-Website (Seite „Snipebot“)
 
-Die Website (https://reseller-website-6ipw.netlify.app) zeigt Status, Suchen und Funde des Bots und schickt Befehle zurück (Start/Stop, Suche an/aus, Preis, neue Suche per Link, Fund ausblenden). Der Pi ist aus dem Internet nicht erreichbar, deshalb meldet sich der Bot selbst alle 15 Sekunden bei `/api/sniper` der Website (`bot/bruecke.py`) und führt die Befehle über sein eigenes Dashboard aus.
+Die Website (https://reseller-website-6ipw.netlify.app) zeigt Status, Suchen und Funde des Bots und schickt Befehle zurück (Start/Stop, Suche an/aus, Preis, neue Suche per Link, Fund ausblenden). Der Pi ist aus dem Internet nicht erreichbar, deshalb meldet sich der Bot selbst alle 15 Sekunden bei `/api/sniper` der Website (`bot/bruecke.py`) und führt die Befehle über sein eigenes Dashboard aus. Die Website bekommt nur Funde der letzten 2 Tage (`MAX_TAGE` in `bot/bruecke.py`).
 
 1. Auf der Website unter *Snipebot* „Schlüssel erstellen“ tippen → `bruecke.json` wird heruntergeladen.
 2. Deren `website` und `schluessel` in die `credentials.json` des Pi eintragen:

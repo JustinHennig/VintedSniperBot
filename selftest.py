@@ -340,5 +340,6 @@ assert _c.post("/api/searches/add", json={"url": "https://www.vinted.de/catalog"
 from bot import bruecke as _br
 assert _br.run_cmd("http://127.0.0.1:9", {"type": "nope"}) == (False, "Unbekannter Befehl nope")
 assert _br.run_cmd("http://127.0.0.1:9", {"type": "stop"})[0] is False
+assert [x["id"] for x in _br.recent_finds([{"id": "neu", "seen": 1000 * 86400}, {"id": "alt", "seen": 997 * 86400}, {"id": "ohne"}], 1001 * 86400)] == ["neu"]
 
 print("selftest OK")
