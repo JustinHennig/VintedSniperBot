@@ -403,6 +403,7 @@ def check_listing(listing, typ: str) -> dict | None:
         logger.info(f"AI check skipped for {listing.listing_id}: rate limit / quota")
         return None
 
+    started = time.monotonic()
     try:
         # Photos loaded in parallel, not one after the other
         with ThreadPoolExecutor(max_workers=MAX_LISTING_PHOTOS) as pool:
@@ -424,13 +425,17 @@ def check_listing(listing, typ: str) -> dict | None:
                 "mediaResolution": "MEDIA_RESOLUTION_LOW",
             },
         }
+        loaded = time.monotonic()
         resp = generate(creds, body, timeout=60, prefer=model)
+        answered = time.monotonic()
         if resp is None:
             return None
         if not resp.ok:
             logger.warning(f"Gemini error {resp.status_code}: {resp.text[:300]}")
             return None
-        verdict = json.loads(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
+        data = resp.json()
+        verdict = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+        usage = data.get("usageMetadata") or {}
     except Exception as e:
         logger.warning(f"AI check failed for {listing.listing_id}: {e}")
         return None
@@ -445,7 +450,9 @@ def check_listing(listing, typ: str) -> dict | None:
                 break
     if "y2k_score" in verdict:
         verdict["y2k_score"] = max(0, min(10, int(verdict["y2k_score"])))
-    logger.info(f"AI check {listing.listing_id} ({typ}): {verdict}")
+    logger.info(f"AI check {listing.listing_id} ({typ}) in {answered - started:.1f}s "
+                f"(photos {loaded - started:.1f}s, AI {answered - loaded:.1f}s, "
+                f"tokens {usage.get('promptTokenCount', '?')}): {verdict}")
     return verdict
 
 
