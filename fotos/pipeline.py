@@ -1,5 +1,5 @@
 # Photo editing for listings: puts the item on the grey concrete floor
-# (fotos/vorlagen/beton.png) in a natural way.
+# (fotos/vorlagen/untergrund.png) in a natural way.
 #
 # Rules (from the user's photo guidelines):
 # - Nothing is cut off the item: only the floor around it is replaced.
@@ -7,7 +7,8 @@
 # - The new floor follows the camera angle of the original photo (perspective
 #   from the floor tile seams) and its light falloff, plus a soft shadow.
 # - Portrait 3:4 (3024x4032), item centred with ~10 % margin.
-# - Close-ups (labels, details): only straighten, crop, slight brighten.
+# - Close-ups (labels, details): crop, slight brighten; visible floor is
+#   replaced by the flat concrete (no perspective).
 # - Minimal retouching: slight brighten, a bit less saturation (whites not
 #   yellow), red hands toned down on blue items, slight sharpening.
 #   Stains and wear stay visible.
@@ -23,7 +24,11 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-TEMPLATE = Path(__file__).parent / "vorlagen" / "beton.png"
+TEMPLATE = Path(__file__).parent / "vorlagen" / "untergrund.png"
+# The template is small (554 px): it is shown about 2.3 times across the frame
+# and quilted, so the fine grain stays sharp instead of being upscaled 5x.
+TEMPLATE_REPEAT = 2.3
+MAX_TILT = 0.5  # radians (~29 deg): steeper estimates squash the far floor into streaks
 OUT_W, OUT_H = 3024, 4032
 MARGIN = 0.10  # free space around the item, share of the frame
 WORK_LONG_SIDE = 2400  # processing resolution (long side) before the final resize
@@ -170,7 +175,9 @@ def floor_tilt(rgb, alpha) -> float:
         return 0.0
     cy = h / 2
     tilt = math.atan(f / (cy - best[1]))
-    return tilt if 0.05 < tilt < 1.1 else 0.0  # 3°..63°, else ignore
+    if not 0.05 < tilt < 1.1:  # 3°..63°, else ignore
+        return 0.0
+    return min(tilt, MAX_TILT)
 
 
 def _intersect(a, b):
@@ -196,55 +203,71 @@ def _angle_to(seg, p) -> float:
 # Background
 # ---------------------------------------------------------------------------
 
-def _quilt(template, out_w: int, out_h: int, seed: int):
-    """Large concrete texture: random patches from the template's upper two thirds
-    (the bottom has scratch marks that look odd when repeated), feathered."""
+_template_cache: dict = {}
+
+
+def _template():
+    """Template as float RGB with its own light gradient removed (the light
+    falloff of each photo is applied separately)."""
+    import cv2
     import numpy as np
-    th, tw = template.shape[:2]
-    src = template[: int(th * 0.66)].astype(np.float32)
-    P, O = min(420, src.shape[0] - 1, tw - 1), 110
+    if "t" not in _template_cache:
+        t = cv2.cvtColor(cv2.imread(str(TEMPLATE), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB).astype(np.float32)
+        base = cv2.GaussianBlur(t, (0, 0), 70)
+        t = np.clip(t / np.maximum(base, 1) * base.reshape(-1, 3).mean(0), 0, 255)
+        _template_cache["t"] = t
+    return _template_cache["t"]
+
+
+def _quilt(src, out_w: int, out_h: int, seed: int, P: int = 300, O: int = 70, ncand: int = 50):
+    """Image quilting: patches from the template that best match the already
+    placed neighbours (random pick among the 3 best, penalty for reusing the
+    same spot), feathered together. Sizes in template pixels."""
+    import numpy as np
+    th, tw = src.shape[:2]
+    src = src[: int(th * 0.85)]
+    P = min(P, src.shape[0] - 1, tw - 1)
     step = P - O
     acc = np.zeros((out_h + P, out_w + P, 3), np.float32)
     wsum = np.zeros((out_h + P, out_w + P, 1), np.float32)
     ramp = np.minimum(1, np.minimum(np.arange(P) + 1, P - np.arange(P)) / O).astype(np.float32)
     win = (ramp[:, None] * ramp[None, :])[..., None]
     rng = np.random.default_rng(seed)
+    used = []
     for y in range(0, out_h, step):
         for x in range(0, out_w, step):
-            sy = rng.integers(0, src.shape[0] - P)
-            sx = rng.integers(0, tw - P)
+            cur = acc[y:y + P, x:x + P] / np.maximum(wsum[y:y + P, x:x + P], 1e-6)
+            have = wsum[y:y + P, x:x + P, 0][::4, ::4] > 0
+            cands = []
+            for _ in range(ncand):
+                sy = int(rng.integers(0, src.shape[0] - P + 1))
+                sx = int(rng.integers(0, tw - P + 1))
+                flip = rng.random() < 0.5
+                patch = src[sy:sy + P, sx:sx + P]
+                if flip:
+                    patch = patch[:, ::-1]
+                d = ((patch[::4, ::4] - cur[::4, ::4]) ** 2).sum(-1)[have].mean() if have.any() else 0.0
+                reuse = sum(1 for uy, ux in used if abs(uy - sy) < P / 3 and abs(ux - sx) < P / 3)
+                cands.append((d * (1 + 0.3 * reuse), sy, sx, flip))
+            cands.sort(key=lambda c: c[0])
+            _, sy, sx, flip = cands[int(rng.integers(0, min(3, len(cands))))]
+            used.append((sy, sx))
             patch = src[sy:sy + P, sx:sx + P]
-            if rng.random() < 0.5:
+            if flip:
                 patch = patch[:, ::-1]
             acc[y:y + P, x:x + P] += patch * win
             wsum[y:y + P, x:x + P] += win
-    tex = acc / np.maximum(wsum, 1e-6)
-    return tex[:out_h, :out_w]
+    return (acc / np.maximum(wsum, 1e-6))[:out_h, :out_w]
 
 
 def _texture(scale_px: float, need_w: int, need_h: int, seed: int):
-    """Floor texture in floor units (1 unit = 1 output pixel at the image bottom).
-    The original template sits at the bottom centre, the rest is quilted."""
+    """Floor texture of need_w x need_h pixels; scale_px = frame width at the
+    bottom, which shows the template TEMPLATE_REPEAT times."""
     import cv2
-    import numpy as np
-    template = cv2.cvtColor(cv2.imread(str(TEMPLATE)), cv2.COLOR_BGR2RGB)
-    k = scale_px / template.shape[1]
-    tpl = cv2.resize(template, (round(template.shape[1] * k), round(template.shape[0] * k)),
-                     interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA).astype(np.float32)
-    small = _quilt(template, math.ceil(need_w / k) + 2, math.ceil(need_h / k) + 2, seed)
-    tex = cv2.resize(small, (need_w, need_h), interpolation=cv2.INTER_CUBIC)
-    # original template at bottom centre, feathered into the quilt
-    th, tw = tpl.shape[:2]
-    x0 = max(0, (need_w - tw) // 2)
-    y0 = max(0, need_h - th)
-    tpl = tpl[: need_h - y0, : need_w - x0]
-    th, tw = tpl.shape[:2]
-    fe = max(8, tw // 8)
-    ry = np.minimum(1, (np.arange(th) + 1) / fe)
-    rx = np.minimum(1, np.minimum(np.arange(tw) + 1, tw - np.arange(tw)) / fe)
-    w = (ry[:, None] * rx[None, :])[..., None].astype(np.float32)
-    tex[y0:y0 + th, x0:x0 + tw] = tpl * w + tex[y0:y0 + th, x0:x0 + tw] * (1 - w)
-    return tex
+    tpl = _template()
+    k = (scale_px / TEMPLATE_REPEAT) / tpl.shape[1]
+    small = _quilt(tpl, math.ceil(need_w / k) + 2, math.ceil(need_h / k) + 2, seed)
+    return cv2.resize(small, (need_w, need_h), interpolation=cv2.INTER_CUBIC)
 
 
 def render_floor(box, img_w: int, img_h: int, tilt: float, seed: int = 0):
@@ -427,19 +450,53 @@ def edit_full(rgb, alpha, holes=None, seed: int = 0):
     return cv2.resize(out, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4 if bw < OUT_W else cv2.INTER_AREA), tilt
 
 
-def edit_closeup(rgb):
-    """Close-up: centre crop to 3:4, slight brighten, no background change."""
-    import cv2
-    import numpy as np
+def _crop34(rgb):
     h, w = rgb.shape[:2]
     if w / h > 3 / 4:
         nw = round(h * 3 / 4)
-        rgb = rgb[:, (w - nw) // 2:(w - nw) // 2 + nw]
-    else:
-        nh = round(w * 4 / 3)
-        rgb = rgb[(h - nh) // 2:(h - nh) // 2 + nh]
+        return rgb[:, (w - nw) // 2:(w - nw) // 2 + nw].copy()
+    nh = round(w * 4 / 3)
+    return rgb[(h - nh) // 2:(h - nh) // 2 + nh].copy()
+
+
+def edit_closeup(rgb):
+    """Close-up without floor: centre crop to 3:4, slight brighten."""
+    import cv2
+    import numpy as np
+    rgb = _crop34(rgb)
     img = np.power(rgb.astype(np.float32) / 255, 0.95) * 255
     out = np.clip(img, 0, 255).astype(np.uint8)
+    return cv2.resize(out, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
+
+
+def edit_closeup_floor(rgb, model: str = DEFAULT_MODEL, seed: int = 0):
+    """Close-up: centre crop to 3:4; where floor is visible it becomes the flat
+    concrete (no perspective) with the photo's light falloff and a soft shadow.
+    If the mask finds (almost) no floor or (almost) only floor, it stays a plain close-up."""
+    import cv2
+    import numpy as np
+    rgb = _crop34(rgb)
+    h, w = rgb.shape[:2]
+    alpha, holes = item_mask(rgb, model)
+    floor_share = float((alpha < 0.5).mean())
+    if floor_share < 0.03 or floor_share > 0.9:
+        return edit_closeup(rgb)
+    floor = _texture(w, w, h, seed).astype(np.float32)
+    gain = light_falloff(rgb, alpha, (0, 0, w, h))
+    if gain is not None:
+        floor *= gain[..., None]
+    noise = np.random.default_rng(seed).normal(0, 2.2, floor.shape[:2]).astype(np.float32)
+    floor += cv2.GaussianBlur(noise, (0, 0), 0.7)[..., None]
+    item = retouch(rgb, alpha)
+    if holes is not None and holes.any():
+        item = cv2.inpaint(np.clip(item, 0, 255).astype(np.uint8), holes.astype(np.uint8), 7,
+                           cv2.INPAINT_TELEA).astype(np.float32)
+    item = _decontaminate(item, alpha)
+    sh = cv2.GaussianBlur(alpha, (0, 0), max(6, w / 120))
+    M = np.float32([[1, 0, w / 300], [0, 1, h / 220]])
+    floor *= (1 - 0.3 * cv2.warpAffine(sh, M, (w, h)))[..., None]
+    out = item * alpha[..., None] + floor * (1 - alpha[..., None])
+    out = np.clip(out, 0, 255).astype(np.uint8)
     return cv2.resize(out, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
 
 
@@ -450,13 +507,13 @@ def edit_photo(src: Path, dst: Path, kind: str = "auto", model: str = DEFAULT_MO
     from PIL import Image
     rgb = load_image(src)
     if kind == "detail":
-        out = edit_closeup(rgb)
+        out = edit_closeup_floor(rgb, model, seed)
     else:
         alpha, holes = item_mask(rgb, model)
         if kind == "auto":
             kind = "detail" if is_closeup(alpha) or alpha.max() < 0.5 else "ganz"
         if kind == "detail":
-            out = edit_closeup(rgb)
+            out = edit_closeup_floor(rgb, model, seed)
         else:
             out, tilt = edit_full(rgb, alpha, holes, seed)
             logger.info(f"Edited {src.name}: full shot, floor tilt {math.degrees(tilt):.0f}°")
