@@ -4,17 +4,16 @@
 # vinted.de>"}, …}. The old form {"cookie": …, "chat_id": …} is one account.
 # Whoever taps uses their own account; without any account no buttons are shown.
 #
-#   ⚡ Sofort kaufen  reserves the item and prepares the checkout (saved address,
-#                     PayPal), then replies with the payment link: paying is one
-#                     more tap, money never moves without the user confirming it
 #   💬 Preisvorschlag offers settings.angebot_rabatt_prozent (default 20) % less
 #   📏 Maße fragen    sends settings.nachricht_verkaeufer to the seller
 #
 # Uses Vinted's private web API the way Vintrack calls it since Vinted's
 # December 2026 change (github.com/JakobAIOdev/Vintrack-Vinted-Monitor,
 # apps/vinted-service/internal/vinted): conversations on api.<domain>/messaging/main,
-# transactions, offers and checkout build on core.<domain>, the rest on www.
-# Not verified here with a real account; Vinted's answer on failure goes to logs/bot.log.
+# offers on core.<domain>, the rest on www. Vinted's answer on failure goes to logs/bot.log.
+# No instant buy: Vinted's checkout needs an Incognia device token that only a real
+# browser/app produces (403 without it; Vintrack buys through a browser extension).
+# Buying is the "🛒 Kaufen" link to Vinted's own checkout (bot/notifier.py).
 import json
 import logging
 import re
@@ -34,11 +33,6 @@ DATA_DIR = Path(__file__).parent.parent / "data"  # vinted_login_<user>.json: re
 _DOMAIN = BASE_URL.split("//www.", 1)[1]  # vinted.de
 CORE = f"https://core.{_DOMAIN}"
 MSG = f"https://api.{_DOMAIN}/messaging/main"
-# Vintrack's default: pay_in_method 10 (it then looks for a PayPal link), pickup type 1
-PAYMENT_METHOD = {"card_id": None, "pay_in_method_id": "10"}
-# Sent for 3-D Secure like a desktop browser would (keys as Vintrack sends them)
-BROWSER_INFO = {"color_depth": 24, "java_enabled": False, "language": "de-DE",
-                "screen_height": 1080, "screen_width": 1920, "timezone_offset": -60}
 DEFAULT_DISCOUNT = 20
 DEFAULT_QUESTION = ("Hallo! Ist der Artikel noch da? Kannst du mir bitte die Maße (flach gemessen) "
                     "schicken, bei Hosen Bundweite, Innenbeinlänge und Beinöffnung? Danke!")
@@ -78,8 +72,9 @@ def account_text(*ids) -> str:
         return "Für dich ist kein Vinted-Konto eingerichtet. Deine ID zeigt der Befehl „id“."
     try:
         me = _api(user, "GET", f"{BASE_URL}/api/v2/users/current", None, "/").get("user") or {}
-    except KaufFehler as exc:
-        return f"❌ {exc}"
+    except KaufFehler as exc:  # here access_denied can only mean the login (the check does nothing else)
+        hint = " — Cookie in credentials.json erneuern" if "access_denied" in str(exc) else ""
+        return f"❌ {exc}{hint}"
     except Exception as exc:  # network errors — the answer must still come
         logger.exception("Vinted account check failed")
         return f"❌ Fehler ({type(exc).__name__})"
@@ -92,8 +87,7 @@ def account_text(*ids) -> str:
 def buttons(listing_id: str) -> list[list[dict]]:
     if not is_enabled():
         return []
-    return [[{"text": "⚡ Sofort kaufen", "callback_data": f"buy:{listing_id}"}],
-            [{"text": "💬 Preisvorschlag", "callback_data": f"offer:{listing_id}"},
+    return [[{"text": "💬 Preisvorschlag", "callback_data": f"offer:{listing_id}"},
              {"text": "📏 Maße fragen", "callback_data": f"ask:{listing_id}"}]]
 
 
@@ -102,46 +96,9 @@ def csrf_from_html(html: str) -> str:
     return (m.group(1) or m.group(2)) if m else ""
 
 
-def _amount(price) -> float | None:
-    if isinstance(price, dict):
-        price = price.get("amount", price.get("value"))
-    try:
-        return float(price)
-    except (TypeError, ValueError):
-        return None
-
-
-# The explicit checkout total, None if the answer has none (only shown, not needed).
-def checkout_total(checkout: dict) -> float | None:
-    comps = checkout.get("components") or {}
-    summary = comps.get("order_summary_v2") or comps.get("order_summary") or {}
-    return _amount((summary.get("total") or {}).get("price"))
-
-
 def offer_price(price: float, percent: float) -> float:
     """Price minus percent, rounded down to 50 cents, at least 1 €."""
     return max(1.0, int(price * (100 - percent) / 50) / 2)
-
-
-# First value found at one of the key paths, e.g. ("purchase", "id").
-def _first(data: dict, *paths):
-    for path in paths:
-        value = data
-        for key in path:
-            value = value.get(key) if isinstance(value, dict) else None
-        if value not in (None, ""):
-            return value
-    return None
-
-
-# Payment link in the payment answer: a PayPal URL anywhere, else the usual keys.
-def payment_url(data) -> str:
-    found = re.search(r'"(https://[^"]*paypal[^"]*)"', json.dumps(data))
-    if found:
-        return found.group(1)
-    url = _first(data, ("payment_url",), ("redirect_url",), ("url",), ("payment", "url"),
-                 ("payment", "redirect_url"), ("action", "parameters", "url"))
-    return url if isinstance(url, str) and url.startswith("https://") else ""
 
 
 def _cookie_dict(s) -> dict:
@@ -206,62 +163,31 @@ def _api(user: str, method: str, url: str, body: dict | None, refer: str) -> dic
         if r.status_code in (401, 403) and attempt == 0 and _refresh(s, user):
             continue
         break
-    if r.status_code in (401, 403):
-        _sessions.pop(user, None)
-        # Vinted answers a bad login with JSON ("access_denied"); DataDome blocks with an HTML page
-        if "json" in r.headers.get("content-type", "") or r.status_code == 401:
-            raise KaufFehler(f"Vinted-Login ungültig oder abgelaufen (HTTP {r.status_code}) — "
-                             "Cookie in credentials.json erneuern")
-        raise KaufFehler("Vinted blockt die Anfrage (Bot-Schutz) — später nochmal, sonst curl_cffi installieren")
     try:
         data = r.json()
     except ValueError:
+        data = None
+    if r.status_code < 300 and data is not None:
+        return data if isinstance(data, dict) else {}
+    # Vinted's own answer, so the reason is visible (a 403 is not always the login)
+    logger.warning(f"Vinted {method} {path}: HTTP {r.status_code} {(r.text if data is None else str(data))[:500]}")
+    if r.status_code in (401, 403):
+        _sessions.pop(user, None)
+    if data is None:  # DataDome blocks with an HTML page
+        if r.status_code == 403:
+            raise KaufFehler("Vinted blockt die Anfrage (Bot-Schutz) — später nochmal, sonst curl_cffi installieren")
         raise KaufFehler(f"Vinted antwortet nicht mit JSON (HTTP {r.status_code}) bei {path}")
-    if r.status_code >= 300:
-        logger.warning(f"Vinted {method} {path}: HTTP {r.status_code} {str(data)[:500]}")
-        msg = data.get("message") or data.get("error") if isinstance(data, dict) else None
-        raise KaufFehler(f"Vinted lehnt ab (HTTP {r.status_code}){': ' + str(msg) if msg else ''}")
-    return data if isinstance(data, dict) else {}
+    d = data if isinstance(data, dict) else {}
+    reason = " ".join(str(x) for x in (d.get("message") or d.get("error"), d.get("message_code") and f"[{d['message_code']}]") if x)
+    hint = " — Cookie in credentials.json erneuern" if r.status_code == 401 else ""
+    raise KaufFehler(f"Vinted lehnt ab (HTTP {r.status_code}){': ' + reason if reason else ''}{hint}")
 
 
 # Starts a conversation about the item with its seller. Returns (transaction id,
-# conversation id); a transaction is what buying and offers hang on.
+# conversation id); offers hang on the transaction.
 def _inquiry(user: str, item_id: str, seller_id: str) -> tuple:
     data = _api(user, "POST", f"{MSG}/inquiries", {"item_ids": [item_id], "receiver_id": seller_id}, f"/items/{item_id}")
     return data.get("transaction_id"), data.get("conversation_id")
-
-
-# Reserves the item and prepares checkout and payment. Returns (text, payment or checkout link).
-def buy(user: str, item_id: str, seller_id: str) -> tuple[str, str]:
-    transaction_id, _ = _inquiry(user, item_id, seller_id)
-    if not transaction_id:
-        raise KaufFehler("Vinted hat keinen Kauf angelegt (keine Transaktion)")
-    build = _api(user, "POST", f"{CORE}/api/v2/purchases/checkout/build",
-                 {"purchase_items": [{"id": transaction_id, "type": "transaction"}]}, f"/items/{item_id}")
-    purchase_id = _first(build, ("purchase", "id"), ("purchase", "uid"), ("checkout", "purchase_id"),
-                         ("checkout", "id"), ("purchase_id",))
-    if not purchase_id:
-        raise KaufFehler("Vinted hat keinen Checkout angelegt")
-    checkout_page = f"/checkout?purchase_id={purchase_id}&order_id={transaction_id}&order_type=transaction"
-    checkout_link = BASE_URL + checkout_page
-    try:
-        update = _api(user, "PUT", f"{BASE_URL}/api/v2/purchases/{purchase_id}/checkout",
-                      {"components": {"additional_service": {}, "payment_method": PAYMENT_METHOD,
-                                      "shipping_address": {}, "shipping_pickup_options": {"pickup_type": 1},
-                                      "shipping_pickup_details": {}}}, checkout_page)
-        total = checkout_total(update.get("checkout") or update)
-        checksum = _first(update, ("checksum",), ("checkout", "checksum")) or \
-            _first(build, ("checksum",), ("checkout", "checksum"))
-        payment = _api(user, "POST", f"{BASE_URL}/api/v2/purchases/{purchase_id}/checkout/payment",
-                       {"checksum": checksum, "payment_options": {"browser_info": BROWSER_INFO}}, checkout_page)
-        link = payment_url(payment)
-    except KaufFehler as exc:  # reserved anyway: the user finishes on Vinted's checkout page
-        logger.warning(f"Checkout for {item_id} not prepared: {exc}")
-        return f"✅ Reserviert! Bezahlung nicht vorbereitet ({exc}) — auf der Kaufseite abschließen:", checkout_link
-    price = f", Endpreis {total:.2f} €".replace(".", ",") if total else ""
-    if link:
-        return f"✅ Reserviert{price}! Jetzt bezahlen:", link
-    return f"✅ Reserviert{price}! Auf der Kaufseite bezahlen:", checkout_link
 
 
 def offer(user: str, item_id: str, seller_id: str, price: float) -> str:
@@ -284,21 +210,17 @@ def message(user: str, item_id: str, seller_id: str, text: str) -> str:
     return f"📏 Nachricht an den Verkäufer gesendet:\n„{text}“"
 
 
-def _reply(token: str, chat_id: str, message_id, text: str, link: str = "") -> None:
-    payload = {"chat_id": chat_id, "text": text, "reply_to_message_id": message_id}
-    if link:
-        payload["reply_markup"] = {"inline_keyboard": [[{"text": "💳 Jetzt bezahlen", "url": link}]]}
+def _reply(token: str, chat_id: str, message_id, text: str) -> None:
     try:
-        requests.post(TG_API.format(token=token, method="sendMessage"), json=payload, timeout=10)
+        requests.post(TG_API.format(token=token, method="sendMessage"), timeout=10,
+                      json={"chat_id": chat_id, "text": text, "reply_to_message_id": message_id})
     except requests.RequestException as exc:
         logger.warning(f"Could not send Vinted action result: {exc}")
 
 
 def _run(token: str, chat_id: str, message_id, key: str, action) -> None:
-    link = ""
     try:
-        result = action()
-        text, link = result if isinstance(result, tuple) else (result, "")
+        text = action()
     except KaufFehler as exc:
         text = f"❌ {exc}"
     except Exception as exc:  # network errors, unexpected answers — never crash the polling thread
@@ -308,7 +230,7 @@ def _run(token: str, chat_id: str, message_id, key: str, action) -> None:
         with _lock:
             _busy.discard(key)
     logger.info(f"Vinted action {key}: {text}")
-    _reply(token, chat_id, message_id, text, link)
+    _reply(token, chat_id, message_id, text)
 
 
 # Handles a tap on one of the buttons. Returns True if the update was such a tap.
@@ -326,14 +248,14 @@ def handle_update(token: str, update: dict, sent_of, settings_of) -> bool:
     sent = sent_of(item_id)
     seller, price = str(sent.get("verkaeufer_id") or ""), sent.get("preis")
     settings = settings_of() or {}
-    if not user:
+    if action == "buy":  # button of notifications sent before instant buy was removed
+        answer = "Sofortkauf geht nicht (Vinted verlangt dafür den Browser) — 🛒 Kaufen benutzen"
+    elif not user:
         answer = "Für dich ist kein Vinted-Konto eingerichtet"
     elif not seller or (action == "offer" and not price):
         answer = "Meldung zu alt — Verkäufer/Preis nicht gespeichert"
     else:
-        if action == "buy":
-            job, answer = (lambda: buy(user, item_id, seller)), "⏳ Reserviere…"
-        elif action == "offer":
+        if action == "offer":
             amount = offer_price(price, float(settings.get("angebot_rabatt_prozent", DEFAULT_DISCOUNT)))
             job, answer = (lambda: offer(user, item_id, seller, amount)), f"⏳ Biete {amount:.2f} €…".replace(".", ",")
         else:

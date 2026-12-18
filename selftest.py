@@ -261,19 +261,12 @@ assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == ["102"]
 assert _main.check_search(_s, _seen, {}, "", _stop) is True and _sent == ["102"], _sent
 _main.fetch_listings, _main._finish_listing, _main.active_chat_ids = _saved
 
-# Instant buy: CSRF token from the start page (meta tag or escaped RSC JSON), checkout total
+# Vinted account buttons: CSRF token from the start page (meta tag or escaped RSC JSON), offer price
 from bot import kauf
 assert kauf.csrf_from_html('<meta name="csrf-token" content="ab-12" />') == "ab-12"
 assert kauf.csrf_from_html('x \\"CSRF_TOKEN\\":\\"75f6c9fa-dc8e\\" y') == "75f6c9fa-dc8e"
 assert kauf.csrf_from_html("nothing") == ""
-assert kauf.checkout_total({"components": {"order_summary_v2": {"total": {"price": {"amount": "19.85"}}}}}) == 19.85
-assert kauf.checkout_total({"components": {"order_summary": {"total": {"price": "7.5"}}}}) == 7.5
-assert kauf.checkout_total({"components": {}}) is None
 assert kauf.offer_price(15.0, 20) == 12.0 and kauf.offer_price(13.0, 20) == 10.0 and kauf.offer_price(1.0, 20) == 1.0
-assert kauf.payment_url({"payment": {"action": {"x": "https://www.paypal.com/checkoutnow?token=1"}}}).startswith("https://www.paypal.com")
-assert kauf.payment_url({"payment": {"url": "https://www.vinted.de/pay/1"}}) == "https://www.vinted.de/pay/1"
-assert kauf.payment_url({"status": "ok"}) == ""
-assert kauf._first({"checkout": {"id": "p1"}}, ("purchase", "id"), ("checkout", "id")) == "p1"
 # One Vinted account per Telegram user; the old single-account form still works
 _creds = kauf.credentials
 kauf.credentials = lambda b: {"111": {"cookie": "a=1"}, "222": {"cookie": ""}, "333": "x"}
