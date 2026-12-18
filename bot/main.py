@@ -940,14 +940,20 @@ def _report_vinted_health(tg_config: dict, results: list) -> None:
 # Vinted can be asked more often for the same load. Vinted's list shows the
 # brand's name, not its id: the name is learned from the search's own request
 # (its first cycle), then its listings are picked out of the shared page.
-_brand_names: dict[str, str] = {}  # brand id -> lowercased name as Vinted shows it
+_brand_names: dict[str, set[str]] = {}  # a search's brand ids -> lowercased names as Vinted shows them
+
+
+def _brand_key(search: dict) -> str:
+    return ",".join(sorted(str(i) for i in search.get("brand_ids") or []))
 
 
 def _learn_brand(search: dict, listings) -> None:
     ids = search.get("brand_ids") or []
-    names = Counter(l.brand.strip().lower() for l in listings or [] if l.brand)
-    if len(ids) == 1 and names:
-        _brand_names[str(ids[0])] = names.most_common(1)[0][0]
+    # Promoted listings may be of other brands
+    names = Counter(l.brand.strip().lower() for l in listings or [] if l.brand and not l.is_promoted)
+    # Each brand must have shown up once: a missing name would drop its listings from the shared page
+    if ids and len(names) >= len(ids):
+        _brand_names[_brand_key(search)] = {n for n, _ in names.most_common(len(ids))}
 
 
 # Everything of a search's request except brand and price
@@ -968,7 +974,7 @@ def _shared_search(members: list[dict]) -> dict:
 
 # A search's own listings from a shared page: its brands, its price range.
 def _own_listings(search: dict, listings: list) -> list:
-    names = {_brand_names[str(i)] for i in search["brand_ids"]}
+    names = _brand_names[_brand_key(search)]
     low, high = search.get("min_price") or 0, search.get("max_price") or 0
     return [l for l in listings if l.brand.strip().lower() in names
             and (l.price is None or (l.price >= low and (not high or l.price <= high)))]
@@ -1012,8 +1018,7 @@ def run_all_searches(config: dict, seen: set[str], stop_event) -> None:
     groups: dict[str, list] = {}
     with _seen_lock:
         for s in active_searches:
-            ids = [str(i) for i in s.get("brand_ids") or []]
-            if ids and all(i in _brand_names for i in ids) and _init_key(search_name(s)) in seen:
+            if _brand_key(s) in _brand_names and _init_key(search_name(s)) in seen:
                 groups.setdefault(_group_key(s), []).append(s)
     fetcher = ThreadPoolExecutor(max_workers=4, thread_name_prefix="fetch")
     shared = {}  # id(search) -> Future of its group's page

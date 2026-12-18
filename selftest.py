@@ -155,7 +155,14 @@ _a = {"name": "A", "catalog_ids": [257], "size_ids": [2, 1], "brand_ids": [161],
 _b = {"name": "B", "catalog_ids": [257], "size_ids": [1, 2], "brand_ids": [10], "max_price": 20}
 assert _main._group_key(_a) == _main._group_key(_b) != _main._group_key({**_b, "color_ids": [9]})
 assert _main._shared_search([_a, _b])["brand_ids"] == [10, 161] and _main._shared_search([_a, _b])["max_price"] == 20
-_main._brand_names.update({"161": "diesel", "10": "levi's"})
+_main._learn_brand(_a, [Listing("9", "x", 1.0, "", "", brand="Diesel")])
+_main._learn_brand(_b, [Listing("9", "x", 1.0, "", "", brand="Levi's")])
+# A two-brand search is only learned once both brands showed up
+_c = {"brand_ids": [267720, 35693]}
+_main._learn_brand(_c, [Listing("9", "x", 1.0, "", "", brand="Rock Revival"), Listing("7", "x", 1.0, "", "", brand="Levi's", is_promoted=True)])
+assert _main._brand_key(_c) not in _main._brand_names
+_main._learn_brand(_c, [Listing("9", "x", 1.0, "", "", brand="Rock Revival"), Listing("8", "x", 1.0, "", "", brand="Miss Me")])
+assert _main._brand_names[_main._brand_key(_c)] == {"rock revival", "miss me"}
 _page = [Listing("1", "x", 15.0, "", "", brand="Diesel"), Listing("2", "y", 9.0, "", "", brand="Diesel"),
          Listing("3", "z", 15.0, "", "", brand="Levi's")]
 assert [l.listing_id for l in _main._own_listings(_a, _page)] == ["2"]
@@ -277,5 +284,30 @@ kauf.credentials = lambda b: {}
 assert not kauf.is_enabled() and kauf.buttons("1") == []
 kauf.credentials = _creds
 assert kauf._login_file("12/../x").name == "vinted_login_12.json"
+
+# HTTP 403 on a search pauses all Vinted requests; during the pause nothing is sent
+import time as _time
+from bot import scraper as _sc
+_calls = []
+class _Resp:
+    status_code = 403
+class _Sess:
+    def get(self, url, timeout):
+        _calls.append(url)
+        return _Resp()
+_saved = _sc._get_session, _time.sleep
+_sc._get_session, _time.sleep = (lambda reset=False: _Sess()), (lambda s: None)
+assert _sc.fetch_listings({"query": "x"}) is None and _sc._blocked_until > _time.time()
+assert len(_calls) == 2, _calls  # 403, then once more with a fresh session, no more retries
+_n = len(_calls)
+assert _sc.fetch_listings({"query": "x"}) is None and _sc.fetch_newest_listing_id() is None and len(_calls) == _n
+_sc._blocked_until = 0.0
+_Resp.status_code, _calls[:] = 404, []  # deleted listing: no retry, no pause
+try:
+    _sc._http_get("https://www.vinted.de/items/1")
+except _sc.requests.HTTPError:
+    pass
+assert len(_calls) == 1 and _sc._blocked_until == 0.0
+_sc._get_session, _time.sleep = _saved
 
 print("selftest OK")

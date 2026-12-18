@@ -2,6 +2,7 @@
 # embeds in them into Listing objects, and applies deal-quality filters.
 import json
 import logging
+import random
 import re
 import threading
 import time
@@ -29,27 +30,77 @@ HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-# Retryable HTTP status codes (rate-limited or server-side transient errors)
-_RETRY_STATUSES = {429, 500, 502, 503, 504}
 # Status codes after which the session cookies are thrown away and fetched anew
 _SESSION_STATUSES = {401, 403}
 
+# When a search still gets HTTP 403 after a fresh session, Vinted's bot protection
+# blocks the IP: then no request at all for this long, each one would extend the block.
+# shortcut: fixed pause, no escalation; make it grow if blocks keep outlasting it.
+BLOCK_PAUSE_SECONDS = 30 * 60
+_blocked_until = 0.0
+
+
+class VintedBlocked(requests.RequestException):
+    """Raised instead of a request while the 403 pause runs."""
+
+
+# Gap between two Vinted requests (all threads together), random so they don't
+# leave in one burst or an exact beat. ~8 requests a cycle fit into 12 seconds.
+REQUEST_GAP_SECONDS = (0.4, 1.0)
+_pace_lock = threading.Lock()
+_next_request_at = 0.0
+
+
+def _pace() -> None:
+    global _next_request_at
+    with _pace_lock:
+        now = time.time()
+        wait = max(0.0, _next_request_at - now)
+        _next_request_at = max(now, _next_request_at) + random.uniform(*REQUEST_GAP_SECONDS)
+    if wait:
+        time.sleep(wait)
+
+
 # Shared HTTP session. Vinted sets its session cookies on the first visit of
 # the start page; later catalog requests reuse them like a normal browser would.
-_session: Optional[requests.Session] = None
+_session = None
 _session_lock = threading.Lock()
+
+
+# curl_cffi copies Chrome's TLS fingerprint, which Vinted's bot protection
+# (DataDome) checks; plain requests is recognisable as a script.
+def _new_session():
+    try:
+        from curl_cffi import requests as cffi
+        session = cffi.Session(impersonate="chrome")  # sets matching Chrome headers itself
+        session.headers["Accept-Language"] = HEADERS["Accept-Language"]
+        return session
+    except ImportError:  # shortcut: only until requirements.txt is installed everywhere
+        session = requests.Session()
+        session.headers.update(HEADERS)
+        return session
+
+
+# GET on the session; curl_cffi's errors become requests' (callers catch those).
+def _get(session, url: str):
+    _pace()
+    try:
+        return session.get(url, timeout=15)
+    except requests.RequestException:
+        raise
+    except OSError as e:  # curl_cffi's RequestException derives from OSError
+        raise requests.ConnectionError(str(e)) from e
 
 
 # Returns the shared session, creating it (and visiting the start page for
 # cookies) on first use or when reset is True.
-def _get_session(reset: bool = False) -> requests.Session:
+def _get_session(reset: bool = False):
     global _session
     with _session_lock:
         if _session is None or reset:
-            session = requests.Session()
-            session.headers.update(HEADERS)
+            session = _new_session()
             try:
-                session.get(f"{BASE_URL}/", timeout=15)
+                _get(session, f"{BASE_URL}/")
             except requests.RequestException as e:
                 logger.warning(f"Could not open Vinted start page for session cookies: {e}")
             _session = session
@@ -57,26 +108,27 @@ def _get_session(reset: bool = False) -> requests.Session:
 
 
 # GET request with exponential backoff retry. Returns the decoded response body.
-# Retries on network errors and retryable HTTP status codes; on 401/403 the
-# session is recreated before the next attempt. fresh_session=True recreates
-# it before the first attempt already.
+# Retries on network errors and HTTP errors (429, 5xx …); on 401/403 the session
+# is recreated before the next attempt. Final without retry: 404, and 401/403
+# already with a fresh session (more attempts only extend a block).
+# fresh_session=True recreates the session before the first attempt already.
 # Raises requests.RequestException after all attempts are exhausted.
 def _http_get(url: str, retries: int = 3, base_delay: float = 2.0, fresh_session: bool = False) -> str:
+    if time.time() < _blocked_until:
+        raise VintedBlocked(f"paused after HTTP 403 until {time.strftime('%H:%M', time.localtime(_blocked_until))}")
     reset = fresh_session
     for attempt in range(retries):
+        fresh = reset
         session = _get_session(reset=reset)
-        reset = False
         try:
-            response = session.get(url, timeout=15)
-            if response.status_code in _SESSION_STATUSES:
-                reset = True
+            response = _get(session, url)
+            if response.status_code >= 400:
                 raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
-            if response.status_code in _RETRY_STATUSES:
-                raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
-            response.raise_for_status()
             return response.content.decode("utf-8", errors="replace")
         except requests.RequestException as e:
-            if attempt == retries - 1:
+            status = getattr(e.response, "status_code", None)
+            reset = status in _SESSION_STATUSES
+            if attempt == retries - 1 or status == 404 or (reset and fresh):
                 raise
             delay = base_delay * (2 ** attempt)  # 2s, 4s, 8s …
             logger.warning(f"Request failed ({e}), retrying in {delay:.0f}s …")
@@ -340,6 +392,7 @@ def parse_catalog_html(html: str) -> Optional[list[Listing]]:
 # couldn't be queried (request failed, captcha, changed page layout …) — the
 # caller must not mistake that for "no listings".
 def fetch_listings(search: dict, page: int = 0) -> Optional[list[Listing]]:
+    global _blocked_until
     url = build_search_url(search, page)
     label = search.get("name") or search.get("query") or "?"
     logger.debug(f"Fetching: {url}")
@@ -351,8 +404,14 @@ def fetch_listings(search: dict, page: int = 0) -> Optional[list[Listing]]:
             # with HTTP 200 but serves a page without search result. So the
             # second attempt starts over with fresh session cookies.
             html = _http_get(url, fresh_session=attempt > 0)
+        except VintedBlocked:
+            return None  # logged once when the pause started
         except requests.RequestException as e:
             logger.error(f"Request failed for search '{label}': {e}")
+            # Only the catalog decides: it needs no login, so a 403 here is the bot protection
+            if getattr(e.response, "status_code", None) == 403 and time.time() >= _blocked_until:
+                _blocked_until = time.time() + BLOCK_PAUSE_SECONDS
+                logger.warning(f"Vinted blocks requests (HTTP 403) — no requests for {BLOCK_PAUSE_SECONDS // 60} min")
             return None
         listings = parse_catalog_html(html)
         if listings is not None:
@@ -613,6 +672,8 @@ IDS_PER_HOUR = 900_000
 def fetch_newest_listing_id() -> Optional[int]:
     try:
         items = extract_catalog_items(_http_get(f"{BASE_URL}/catalog?order=newest_first"))
+    except VintedBlocked:
+        return None
     except requests.RequestException as e:
         logger.warning(f"Could not load newest listings for age estimates: {e}")
         return None

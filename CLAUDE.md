@@ -77,5 +77,5 @@ Vorher `credentials.json` mit einem eigenen Test-Bot anlegen (siehe README). `py
 
 - Code-Kommentare und Log-Meldungen auf Englisch; alles, was Nutzer sehen (Telegram-Antworten, Dashboard), auf Deutsch.
 - Commit-Messages auf Deutsch, kurz und beschreibend.
-- Abhängigkeiten minimal halten (aktuell nur `requests`, `flask`, `Pillow`) — der Bot läuft auf einem Raspberry Pi.
+- Abhängigkeiten minimal halten (aktuell nur `requests`, `flask`, `Pillow`, `curl_cffi`) — der Bot läuft auf einem Raspberry Pi.
 - Schwere Pakete für die Bildbearbeitung (opencv, rembg) nur in `requirements-app.txt` und nur lazy importieren — der Pi installiert sie nicht.

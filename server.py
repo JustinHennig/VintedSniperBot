@@ -5,6 +5,7 @@
 
 import logging
 import math
+import random
 import re
 import threading
 import time
@@ -129,8 +130,9 @@ def _bot_loop() -> None:
             # new listings arrive minutes late. A short pause always remains so
             # Vinted isn't hit back-to-back.
             # Sleep in 10-second chunks so we can stop quickly.
-            interval_seconds = max(MIN_PAUSE_SECONDS,
-                                   _state["interval"] * 60 - (time.time() - cycle_start))
+            # ±15 % jitter: an exactly regular beat is an easy bot signal for Vinted
+            interval_seconds = max(MIN_PAUSE_SECONDS, _state["interval"] * 60 * random.uniform(0.85, 1.15)
+                                   - (time.time() - cycle_start))
             _next_run_at = time.time() + interval_seconds
             elapsed = 0
             while elapsed < interval_seconds and not _stop_event.is_set():

@@ -680,7 +680,7 @@
   ],
   "settings": {
     "max_workers": 6,
-    "check_interval_minutes": 0.25,
+    "check_interval_minutes": 0.2,
     "max_listing_age_hours": 0.25,
     "ruhezeit": [2, 7],
     "price_tolerance_eur": 5,
