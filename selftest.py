@@ -336,4 +336,9 @@ _c = _srv.app.test_client()
 assert _c.post("/api/searches/add", json={"url": "https://example.com"}).status_code == 400
 assert _c.post("/api/searches/add", json={"url": "https://www.vinted.de/catalog"}).get_json()["ok"] is False
 
+# Snipebot bridge: unknown commands and an unreachable bot fail without raising
+from bot import bruecke as _br
+assert _br.run_cmd("http://127.0.0.1:9", {"type": "nope"}) == (False, "Unbekannter Befehl nope")
+assert _br.run_cmd("http://127.0.0.1:9", {"type": "stop"})[0] is False
+
 print("selftest OK")

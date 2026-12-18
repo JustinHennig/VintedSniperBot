@@ -225,22 +225,15 @@ journalctl -u vintedbot-update -n 20         # Update-Log
 
 ### Reseller-Website (Seite „Snipebot“)
 
-Die Website (https://reseller-website-6ipw.netlify.app) zeigt Status, Suchen und Funde des Bots und schickt Befehle zurück (Start/Stop, Suche an/aus, Preis, neue Suche per Link, Fund ausblenden). Dazwischen sitzt die **Brücke** (`bruecke.py`, kommt von der Website, nicht aus diesem Repo): Sie läuft auf dem Pi, fragt alle 15 Sekunden das Dashboard unter `http://127.0.0.1:5001` ab und redet mit `/api/sniper` der Website. Der Bot selbst braucht keinen Zugang zur Website. Weil das Dashboard nur auf `127.0.0.1` lauscht, muss die Brücke auf demselben Gerät laufen wie der Bot.
+Die Website (https://reseller-website-6ipw.netlify.app) zeigt Status, Suchen und Funde des Bots und schickt Befehle zurück (Start/Stop, Suche an/aus, Preis, neue Suche per Link, Fund ausblenden). Der Pi ist aus dem Internet nicht erreichbar, deshalb meldet sich der Bot selbst alle 15 Sekunden bei `/api/sniper` der Website (`bot/bruecke.py`) und führt die Befehle über sein eigenes Dashboard aus.
 
 1. Auf der Website unter *Snipebot* „Schlüssel erstellen“ tippen → `bruecke.json` wird heruntergeladen.
-2. Auf dem Pi:
-   ```bash
-   mkdir -p ~/snipebot-bruecke && cd ~/snipebot-bruecke
-   curl -fsSLO https://reseller-website-6ipw.netlify.app/tools/snipebot-bruecke/bruecke.py
-   # bruecke.json vom Handy/PC hierher kopieren, z. B. scp bruecke.json justinhennig@<pi>:~/snipebot-bruecke/
+2. Deren `website` und `schluessel` in die `credentials.json` des Pi eintragen:
+   ```json
+   "bruecke": {"website": "https://reseller-website-6ipw.netlify.app", "schluessel": "<aus bruecke.json>"}
    ```
-3. In `~/VintedSniperBot/config.json` unter `"settings"` den Eintrag `"funde_in_app": true` setzen (sonst kommen keine Funde an), dann `sudo systemctl restart vintedbot`.
-4. Brücke als Dienst starten:
-   ```bash
-   sudo cp ~/VintedSniperBot/deploy/snipebot-bruecke.service /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl enable --now snipebot-bruecke
-   journalctl -u snipebot-bruecke -f            # Brücken-Log
-   ```
+   Ein Neustart ist nicht nötig, der Bot liest den Block innerhalb einer Minute.
+3. Damit Funde ankommen: in `config.json` unter `"settings"` `"funde_in_app": true` (dafür Bot neu starten).
 
 ---
 

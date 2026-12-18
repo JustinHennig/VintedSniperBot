@@ -897,6 +897,9 @@ if __name__ == "__main__":
         logger.info("Nur-App mode (credentials.json telegram_konto): no own bot, no Telegram polling")
     else:
         threading.Thread(target=_telegram_poll_loop, daemon=True, name="telegram-poll").start()
+        # Snipebot page of the reseller website (credentials.json → bruecke)
+        from bot import bruecke
+        bruecke.start(port)
     # Suggestions whose GitHub issue couldn't be created before the restart
     threading.Thread(target=upload_pending, daemon=True, name="feedback-upload").start()
 
