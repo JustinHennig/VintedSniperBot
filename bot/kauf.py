@@ -13,7 +13,7 @@
 # offers on core.<domain>, the rest on www. Vinted's answer on failure goes to logs/bot.log.
 # No instant buy: Vinted's checkout needs an Incognia device token that only a real
 # browser/app produces (403 without it; Vintrack buys through a browser extension).
-# Buying is the "🛒 Kaufen" link to the item page in Vinted's app (bot/notifier.py).
+# Buying happens in Vinted's app via the item link in the notification.
 import json
 import logging
 import re
@@ -249,7 +249,7 @@ def handle_update(token: str, update: dict, sent_of, settings_of) -> bool:
     seller, price = str(sent.get("verkaeufer_id") or ""), sent.get("preis")
     settings = settings_of() or {}
     if action == "buy":  # button of notifications sent before instant buy was removed
-        answer = "Sofortkauf geht nicht (Vinted verlangt dafür den Browser) — 🛒 Kaufen benutzen"
+        answer = "Sofortkauf geht nicht (Vinted verlangt dafür den Browser) — über den Inserat-Link kaufen"
     elif not user:
         answer = "Für dich ist kein Vinted-Konto eingerichtet"
     elif not seller or (action == "offer" and not price):

@@ -10,7 +10,7 @@ import requests
 from bot import analyse, bewertung, kauf
 from bot.bildcheck import format_lines as ki_lines
 from bot.files import write_json
-from bot.scraper import BASE_URL, Listing
+from bot.scraper import Listing
 
 logger = logging.getLogger(__name__)
 
@@ -231,12 +231,9 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     token = tg_config["bot_token"]
     body = format_listing_message(listing, search_name)
 
-    # "Kaufen" opens the item page (on a phone: the Vinted app, "Kaufen" is one tap
-    # there); Vinted has no fixed checkout link any more. With a Vinted login also
-    # offer and question to the seller (bot/kauf.py). Own rows: a vote replaces
-    # only the 👍/👎 row; 👍/👎 taps are saved as feedback (bot/bewertung.py)
-    buy_link = [{"text": "🛒 Kaufen", "url": f"{BASE_URL}/items/{listing.listing_id}"}]
-    rows = [buy_link, *kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]
+    # With a Vinted login: offer and question to the seller (bot/kauf.py). Own rows:
+    # a vote replaces only the 👍/👎 row; 👍/👎 taps are saved as feedback (bot/bewertung.py)
+    rows = [*kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]
     extra = {"reply_markup": {"inline_keyboard": rows}}
     bewertung.remember_sent(listing, search_name)
 
