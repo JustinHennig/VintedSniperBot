@@ -124,25 +124,19 @@ def _stars(rating: float) -> str:
 # Returns formatted Telegram message body for a listing, kept short on request
 # (no emojis, no condition, no seller name or review count), e.g.
 #   Diesel Jeans Herren: Jean Diesel - taille L
-#   ab 21,20 € gesamt · Diesel · Größe L
+#   ab 21,20 € gesamt          (sent in bold, see price_entities)
+#   Diesel · Größe L
 #   ★★★★★ 5,0
-# The price is the total incl. buyer protection and shipping. Read back by
-# fliptrack.listing_from_message: change both together.
+# Read back by fliptrack.listing_from_message: change both together.
 def format_listing_message(listing: Listing, search_name: str) -> str:
     lines = [f"{search_name}: {listing.title}"]
     if listing.preferred:
         lines.append(f"Bevorzugt: {', '.join(listing.preferred)}")
 
-    base = listing.total_price if listing.total_price is not None else listing.price
-    if base is None:
-        price = "Preis unbekannt"
-    elif listing.shipping_price is None:
-        price = f"{_eur(base)} + Versand"
-    else:
-        ab = "ab " if listing.shipping_from and listing.shipping_price else ""
-        price = f"{ab}{_eur(base + listing.shipping_price)} gesamt"
-    size = f"Größe {listing.size}" if listing.size else ""
-    lines.append(" · ".join(d for d in (price, listing.brand, size) if d))
+    lines.append(price_text(listing))
+    details = " · ".join(d for d in (listing.brand, f"Größe {listing.size}" if listing.size else "") if d)
+    if details:
+        lines.append(details)
     # Deal badge without AI: well under what this search's finds usually cost
     typical = bewertung.typical_price(search_name) if listing.price else None
     if typical and listing.price <= typical * DEAL_RATIO:
@@ -173,6 +167,27 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
     lines.append(listing.url)
 
     return "\n".join(lines)
+
+
+# Total incl. buyer protection and shipping: "ab 21,20 € gesamt", "12,25 € + Versand"
+def price_text(listing: Listing) -> str:
+    base = listing.total_price if listing.total_price is not None else listing.price
+    if base is None:
+        return "Preis unbekannt"
+    if listing.shipping_price is None:
+        return f"{_eur(base)} + Versand"
+    ab = "ab " if listing.shipping_from and listing.shipping_price else ""
+    return f"{ab}{_eur(base + listing.shipping_price)} gesamt"
+
+
+# Telegram formatting that marks the price line bold. Entities instead of
+# parse_mode: the text stays plain, so titles need no escaping and the parser,
+# app copy and FlipTrack read it unchanged.
+def price_entities(body: str, listing: Listing) -> list[dict]:
+    i = body.find(f"\n{price_text(listing)}\n")
+    if i < 0:
+        return []
+    return [{"type": "bold", "offset": _tg_len(body[:i + 1]), "length": _tg_len(price_text(listing))}]
 
 
 # Telegram cuts photo captions at 1024 characters. The link is the last line
@@ -211,10 +226,13 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
     rows = [*kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]
     extra = {"reply_markup": {"inline_keyboard": rows}}
     bewertung.remember_sent(listing, search_name)
+    bold = price_entities(body, listing)  # total price line in bold
 
     missing = recipients
     if listing.image_url:
         payload = {"photo": listing.image_url, "caption": photo_caption(body, listing.url), **extra}
+        if bold:
+            payload["caption_entities"] = bold
         missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
         if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")
@@ -222,7 +240,8 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
             logger.warning(f"Photo send failed for {listing.listing_id} to {', '.join(missing)}, falling back to text")
 
     if missing:
-        text_failed = _send_each(token, "sendMessage", missing, {"text": body, **extra})
+        text = {"text": body, **extra, **({"entities": bold} if bold else {})}
+        text_failed = _send_each(token, "sendMessage", missing, text)
         if len(text_failed) < len(missing):
             logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
         missing = text_failed

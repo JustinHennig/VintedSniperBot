@@ -126,6 +126,26 @@ def _message_lines(body: str) -> list[str]:
     return lines
 
 
+# Brand, size and (older formats) condition from the parts of a details line.
+def _read_details(listing: dict, parts: list[str]) -> None:
+    for part in parts:
+        part = part.strip()
+        if part.startswith("Größe "):
+            listing["size"] = part[len("Größe "):]
+        elif part in _VINTED_CONDITIONS:
+            listing["condition"] = _VINTED_CONDITIONS[part]
+            listing["condition_text"] = part
+        elif part and not listing["brand"]:
+            listing["brand"] = part
+
+
+# The line after the price is brand · size, unless the listing has neither:
+# then it is already one of the lines below (deal, seller, AI, link).
+def _is_details_line(line: str) -> bool:
+    return not (re.match(r"https?://", line) or any(line.startswith(e) for e in _NOTE_PREFIXES)
+                or "% unter dem üblichen Preis" in line or line.startswith(("Sehr günstig", "ungeprüft")))
+
+
 # Reads the item back from a listing notification (notifier.format_listing_message).
 # price is what the purchase really costs: total incl. buyer protection and
 # shipping if known, else the price with buyer protection, else the bare
@@ -140,7 +160,11 @@ def listing_from_message(body: str) -> dict:
     listing = {"title": title.strip(), "search": search.strip(), "url": "", "price": None, "item_price": None,
                "brand": "", "size": "", "condition": None, "condition_text": "", "notes": ""}
     notes = []
+    after_price = False  # short format: brand · size follow on the line after the price
     for line in lines[1:]:
+        was_after_price, after_price = after_price, False
+        parts = line.removeprefix("🏷️").split(" · ")
+        m = _PRICE_PART_RE.match(parts[0])
         if line.startswith("💶"):
             prices = re.findall(_EURO_RE, line)
             if prices:
@@ -148,22 +172,12 @@ def listing_from_message(body: str) -> dict:
                 listing["item_price"] = _euro(prices[0])
         elif line.startswith("🚚") and "Gesamt" in line:
             listing["price"] = _euro(re.findall(_EURO_RE, line.split("Gesamt", 1)[1])[0])
-        elif line.startswith("🏷️") or _PRICE_PART_RE.match(line.split(" · ")[0]) \
-                or line.split(" · ")[0] == "Preis unbekannt":
-            parts = line.removeprefix("🏷️").split(" · ")
-            m = _PRICE_PART_RE.match(parts[0])
-            if m or parts[0] == "Preis unbekannt":  # short format: total price, brand, size
-                listing["price"] = _euro(m.group(1)) if m else None
-                parts = parts[1:]
-            for part in parts:
-                part = part.strip()
-                if part.startswith("Größe "):
-                    listing["size"] = part[len("Größe "):]
-                elif part in _VINTED_CONDITIONS:
-                    listing["condition"] = _VINTED_CONDITIONS[part]
-                    listing["condition_text"] = part
-                elif part and not listing["brand"]:
-                    listing["brand"] = part
+        elif m or parts[0] == "Preis unbekannt":  # short format: the total price
+            listing["price"] = _euro(m.group(1)) if m else None
+            _read_details(listing, parts[1:])  # first short format: brand · size on the same line
+            after_price = len(parts) == 1
+        elif line.startswith("🏷️") or (was_after_price and _is_details_line(line)):
+            _read_details(listing, parts)
         elif re.match(r"https?://", line):
             listing["url"] = line.strip()
         else:

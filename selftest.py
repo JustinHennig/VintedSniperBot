@@ -73,8 +73,19 @@ assert (item["title"], item["price"], item["brand"], item["size"], item["conditi
     ("Jean Diesel - taille L", 21.2, "Diesel", "L", None, "https://www.vinted.de/items/9-jean"), item
 assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: 5,0", item["notes"]
 # Short format: only the total price, no emojis, no condition, no seller name or review count
-assert msg.splitlines()[:4] == ["Diesel Jeans: Jean Diesel - taille L", "Bevorzugt: diesel",
-                                "ab 21,20 € gesamt · Diesel · Größe L", "★★★★★ 5,0"], msg
+assert msg.splitlines()[:5] == ["Diesel Jeans: Jean Diesel - taille L", "Bevorzugt: diesel",
+                                "ab 21,20 € gesamt", "Diesel · Größe L", "★★★★★ 5,0"], msg
+# The price line goes out bold (offset/length in UTF-16 units, as Telegram counts)
+from bot.notifier import price_entities
+_e = price_entities(msg, Listing("9", "Jean Diesel - taille L", 15.0, "", "", total_price=16.45,
+                                        shipping_price=4.75, shipping_from=True))
+assert _e == [{"type": "bold", "offset": msg.index("ab 21,20"), "length": len("ab 21,20 € gesamt")}], _e
+# Without brand and size the line after the price isn't taken for them
+_p = fliptrack.listing_from_message("L: J\n12,25 € + Versand\n★★★★☆ 4,0\nhttps://x")
+assert (_p["price"], _p["brand"], _p["notes"]) == (12.25, "", "Verkäufer: 4,0"), _p
+# First short format (price · brand · size on one line) is still read
+_p = fliptrack.listing_from_message("L: J\nab 21,20 € gesamt · Diesel · Größe L\nhttps://x")
+assert (_p["price"], _p["brand"], _p["size"]) == (21.2, "Diesel", "L"), _p
 assert "Sehr gut" not in msg and "louis" not in msg and "Bewertung" not in msg
 _k = Listing("16", "J", 10.0, "u", "", shipping_price=4.0)
 _k.ki = {"typ": "jeans", "y2k_score": 7, "waschung": "hell", "gesamt": 9.5, "kurz": "Ein KI-Satz."}
