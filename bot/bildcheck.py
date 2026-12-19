@@ -418,7 +418,7 @@ def generate(creds: dict, body: dict, timeout: int, prefer: str | None = None):
 # a Y2K wash (plain 501s go within minutes).
 def _brand_hint(brand: str) -> str:
     if "levi" in (brand or "").lower():
-        return ("- Hinweis Levi's: Bei Levi's zählen vor allem Modell (501, 505, 506, 507, 514, 517, 527), roter Tab,\n"
+        return ("- Hinweis Levi's: Bei Levi's zählen vor allem Modell (501, 505, 506, 507, 512 Bootcut, 514, 517, 527), roter Tab,\n"
                 "  \"Made in USA\", Big E und fester Denim. Eine schlichte Waschung ist bei Levi's KEIN Grund für einen\n"
                 "  niedrigen Gesamteindruck; bewerte y2k_score trotzdem ehrlich nach der Waschung.\n")
     return ""

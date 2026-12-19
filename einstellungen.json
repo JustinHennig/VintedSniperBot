@@ -263,8 +263,7 @@
         "chino",
         "chinos",
         "cargo",
-        "signature",
-        "512"
+        "signature"
       ],
       "enabled": true,
       "color_ids": [
@@ -275,6 +274,9 @@
       ],
       "keywords_preferred": [
         "501",
+        "512",
+        "flare",
+        "flared",
         "505",
         "507",
         "514",
