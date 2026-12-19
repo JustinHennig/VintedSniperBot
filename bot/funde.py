@@ -110,6 +110,26 @@ def notify(tg_config: dict, listing, search_name: str, settings: dict) -> bool:
     return notify_new_listing(tg_config, listing, search_name)
 
 
+def notify_update(tg_config: dict, listing, search_name: str, settings: dict) -> None:
+    """Brings a delivered find up to date after the AI check that ran after
+    sending (settings.ki_nach_senden): the app's Funde entry and the Telegram message."""
+    from bot.notifier import edit_listing_message
+    if is_enabled(settings):
+        try:
+            with _listings_lock:
+                old = dict(_listings.get(str(listing.listing_id)) or {})
+            remember_listing(listing, settings, search_name)
+            with _listings_lock:
+                entry = _listings.get(str(listing.listing_id))
+                if entry is not None:
+                    entry.update({k: old[k] for k in ("status", "preischeck") if k in old})
+                    _save_listings()
+        except Exception:
+            logger.exception("Funde: updating find failed")
+    if listing.tg_sent:
+        edit_listing_message(tg_config, listing, search_name)
+
+
 def finds() -> list[dict]:
     """Stored finds, newest first."""
     with _listings_lock:

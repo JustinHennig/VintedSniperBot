@@ -70,7 +70,10 @@ def active_chat_ids(tg_config: dict) -> list[str]:
 # Calls a Bot API method (sendMessage, sendPhoto) for every chat id at the
 # same time, so nobody waits for the others' requests (a slow photo can take
 # 10 s). Returns the chat ids it failed for.
-def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, level: int = logging.ERROR) -> list[str]:
+# `sent`, if given, collects chat id -> (method, message_id) of the messages
+# that went out, so they can be edited later (edit_listing_message).
+def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, level: int = logging.ERROR,
+               sent: dict | None = None) -> list[str]:
     def send(chat_id: str) -> bool:
         try:
             response = requests.post(f"{TG_API_URL}{token}/{method}",
@@ -80,6 +83,11 @@ def _send_each(token: str, method: str, chat_ids: list[str], payload: dict, leve
             return False
         if response.status_code != 200:
             logger.log(level, f"Telegram {method} failed for {chat_id}: HTTP {response.status_code} — {response.text[:200]}")
+        elif sent is not None:
+            try:
+                sent[chat_id] = (method, response.json()["result"]["message_id"])
+            except (ValueError, KeyError, TypeError):
+                pass
         return response.status_code == 200
 
     if not chat_ids:
@@ -130,6 +138,12 @@ def _stars(rating: float) -> str:
 # Read back by fliptrack.listing_from_message: change both together.
 def format_listing_message(listing: Listing, search_name: str) -> str:
     lines = [f"{search_name}: {listing.title}"]
+    # Sent before the AI check (settings.ki_nach_senden): its state right under
+    # the title, where it is seen first (the parsers skip unknown lines)
+    if listing.ki_nein:
+        lines.append(f"❌ KI sagt nein: {listing.ki_nein}")
+    elif listing.ki_ausstehend:
+        lines.append("🤖 KI prüft noch …")
     if listing.preferred:
         lines.append(f"Bevorzugt: {', '.join(listing.preferred)}")
 
@@ -154,7 +168,7 @@ def format_listing_message(listing: Listing, search_name: str) -> str:
         secs = f"{listing.age_hours * 3600:.0f} Sek." if listing.age_hours is not None else "der ersten Minute"
         lines[:0] = ["🟨🟨🟨🟨🟨🟨🟨🟨",
                      "⚡⚡ HOT – SCHNELL SEIN ⚡⚡",
-                     f"❤️ {listing.favourite_count} Likes nach {secs}",
+                     f"❤️ {listing.favourite_count} Like{'' if listing.favourite_count == 1 else 's'} nach {secs}",
                      "🏃 sofort geschickt, ohne Regeln & KI",
                      "🟨🟨🟨🟨🟨🟨🟨🟨", ""]
     if listing.cheap:
@@ -223,8 +237,7 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
 
     # With a Vinted login: offer and question to the seller (bot/kauf.py). Own rows:
     # a vote replaces only the 👍/👎 row; 👍/👎 taps are saved as feedback (bot/bewertung.py)
-    rows = [*kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]
-    extra = {"reply_markup": {"inline_keyboard": rows}}
+    extra = {"reply_markup": _listing_markup(listing)}
     bewertung.remember_sent(listing, search_name)
     bold = price_entities(body, listing)  # total price line in bold
 
@@ -233,7 +246,7 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
         payload = {"photo": listing.image_url, "caption": photo_caption(body, listing.url), **extra}
         if bold:
             payload["caption_entities"] = bold
-        missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING)
+        missing = _send_each(token, "sendPhoto", recipients, payload, logging.WARNING, listing.tg_sent)
         if len(missing) < len(recipients):
             logger.info(f"Notification (photo) sent for listing {listing.listing_id}: {listing.title}")
         if missing:
@@ -241,10 +254,41 @@ def notify_new_listing(tg_config: dict, listing: Listing, search_name: str) -> b
 
     if missing:
         text = {"text": body, **extra, **({"entities": bold} if bold else {})}
-        text_failed = _send_each(token, "sendMessage", missing, text)
+        text_failed = _send_each(token, "sendMessage", missing, text, sent=listing.tg_sent)
         if len(text_failed) < len(missing):
             logger.info(f"Notification (text) sent for listing {listing.listing_id}: {listing.title}")
         missing = text_failed
 
     return len(missing) < len(recipients)
 
+
+def _listing_markup(listing: Listing) -> dict:
+    return {"inline_keyboard": [*kauf.buttons(listing.listing_id), bewertung.buttons(listing.listing_id)]}
+
+
+# Rewrites a sent notification with the listing's current state (the AI result
+# that came after sending, settings.ki_nach_senden). Buttons are sent along:
+# Telegram drops them on an edit without reply_markup. True if every edit worked.
+def edit_listing_message(tg_config: dict, listing: Listing, search_name: str) -> bool:
+    token = tg_config["bot_token"]
+    body = format_listing_message(listing, search_name)
+    bold = price_entities(body, listing)
+    markup = _listing_markup(listing)
+    ok = True
+    for chat_id, (method, message_id) in list(listing.tg_sent.items()):
+        if method == "sendPhoto":
+            api, payload = "editMessageCaption", {"caption": photo_caption(body, listing.url)}
+            if bold:
+                payload["caption_entities"] = bold
+        else:
+            api, payload = "editMessageText", {"text": body, **({"entities": bold} if bold else {})}
+        try:
+            r = requests.post(f"{TG_API_URL}{token}/{api}", timeout=10, json={
+                "chat_id": chat_id, "message_id": message_id, "reply_markup": markup, **payload})
+            if r.status_code != 200:
+                logger.warning(f"Telegram {api} failed for {chat_id}: HTTP {r.status_code} — {r.text[:200]}")
+                ok = False
+        except requests.RequestException as e:
+            logger.warning(f"Telegram {api} request failed for {chat_id}: {e}")
+            ok = False
+    return ok

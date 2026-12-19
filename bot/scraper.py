@@ -169,6 +169,12 @@ class Listing:
     # Set by the bot loop: AI photo check verdict (None = not checked)
     ki: Optional[dict] = None
     ungeprueft: bool = False  # AI check wanted but AI didn't answer
+    # Sent before the AI check (settings.ki_nach_senden): the check is still running,
+    # or its reason to drop the listing, written into the sent message afterwards
+    ki_ausstehend: bool = False
+    ki_nein: str = ""
+    # Telegram messages of this notification: chat id -> (method, message_id)
+    tg_sent: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

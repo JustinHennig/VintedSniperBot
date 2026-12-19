@@ -246,6 +246,28 @@ _t0 = _time.time()
 assert _nt._send_each("t", "sendMessage", ["a", "b", "c"], {}, 0) == ["b"] and _time.time() - _t0 < 0.8
 _nt.requests.post = _real_post
 
+# Sent before the AI check: the AI state line sits under the title and doesn't
+# disturb reading the message back; message ids are kept for the later edit
+_kl = Listing("31", "Levi's 501", 9.0, "https://www.vinted.de/items/31-x", "https://img/31.jpg", brand="Levi's", size="W32")
+_kl.ki_ausstehend = True
+_kb = format_listing_message(_kl, "Levis Jeans")
+assert _kb.split("\n")[1] == "🤖 KI prüft noch …" and fliptrack.listing_from_message(_kb)["title"] == "Levi's 501"
+_kl.ki_ausstehend, _kl.ki_nein = False, "KI: Skinny-Jeans"
+_kb = format_listing_message(_kl, "Levis Jeans")
+assert _kb.split("\n")[1] == "❌ KI sagt nein: KI: Skinny-Jeans" and fliptrack.listing_from_message(_kb)["url"] == _kl.url
+_calls = []
+def _tg_post(url, json=None, **kw):
+    _calls.append((url.rsplit("/", 1)[1], json))
+    return SimpleNamespace(status_code=200, text="", json=lambda: {"ok": True, "result": {"message_id": 77}})
+_real_post, _nt.requests.post = _nt.requests.post, _tg_post
+_sent = {}
+assert _nt._send_each("t", "sendPhoto", ["a"], {}, 0, _sent) == [] and _sent == {"a": ("sendPhoto", 77)}
+_kl.tg_sent = _sent
+assert _nt.edit_listing_message({"bot_token": "t"}, _kl, "Levis Jeans")
+assert _calls[-1][0] == "editMessageCaption" and _calls[-1][1]["message_id"] == 77 \
+    and "KI sagt nein" in _calls[-1][1]["caption"] and "inline_keyboard" in _calls[-1][1]["reply_markup"]
+_nt.requests.post = _real_post
+
 # App: own listing's favourites/views, only from the item's own block (not recommendations)
 from zentrale.vintedstats import parse_counts
 _pl = '"id":12345678,"favourite_count":50,"id":7777777,"view_count":123,"favourite_count":7,"is_closed":false,"id":8888888,"favourite_count":40'

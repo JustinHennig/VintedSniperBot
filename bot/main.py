@@ -608,6 +608,11 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
     # at the same time and the alert waits only for the slower one (costs an
     # analysis call for listings the photo check then drops).
     pending = _ai_pool.submit(analyse.analyse_listing, listing, settings) if analyse.is_enabled(settings) else None
+    # A search may set its own wash minimum ("min_waschung", e.g. 0 for Levi's:
+    # plain 501s sell fast although the AI gives them a low wash score)
+    if "min_waschung" in search_config:
+        own = search_config.get("min_waschung") or 0
+        settings = {**settings, "min_waschung": own, "min_waschung_gute_form": own}
     if listing.cheap:
         min_wash = settings.get("min_waschung")
         if min_wash and typ == "jeans":
@@ -651,8 +656,11 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
     return reason
 
 
-# Listings of one search checked at the same time (item page + AI check)
-LISTING_WORKERS = 3
+# Listings checked at the same time, all searches together (item page + AI
+# check). The cycle doesn't wait for them: a slow AI answer must not hold back
+# the next request to Vinted.
+LISTING_WORKERS = 12
+_listing_pool = ThreadPoolExecutor(max_workers=LISTING_WORKERS, thread_name_prefix="listing")
 # Reseller analyses running next to the photo checks (see _ai_reject_reason)
 _ai_pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="analyse")  # searches run in parallel too
 
@@ -683,16 +691,19 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         _skipped(listing, f"Gesperrter Verkäufer '{listing.seller_name}'")
         return False
 
-    if not listing.hot:
-        reason = _ai_reject_reason(listing, search_config, settings)
-        # AI didn't answer (quota, overload): send anyway, marked as unchecked
-        if not reason and listing.ki is None and bildcheck.is_enabled(settings) \
-                and bildcheck.item_type(search_config, listing):
-            listing.ungeprueft = True
+    # settings.ki_nach_senden: the listing goes out right after the quick rules,
+    # the AI check runs afterwards and its verdict is written into the sent
+    # message — the AI's seconds no longer come before the notification.
+    ai_wanted = not listing.hot and (analyse.is_enabled(settings) or (
+        bildcheck.is_enabled(settings) and bildcheck.item_type(search_config, listing)))
+    ai_later = bool(ai_wanted and settings.get("ki_nach_senden"))
+    if ai_wanted and not ai_later:
+        reason = _ai_check(listing, search_config, settings)
         if reason:
             _skipped(listing, reason)
             bewertung.remember_rejected(listing, name, reason)  # Telegram "aussortiert"
             return False
+    listing.ki_ausstehend = ai_later
 
     # Reserve the plain listing ID so a parallel search can't notify the same listing again
     with _seen_lock:
@@ -721,7 +732,26 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
         if listing.listing_id in _sale_watch:
             _sale_watch[listing.listing_id]["gesendet"] = True
             _sale_watch_sync(save=True)
+    if ai_later:
+        reason = _ai_check(listing, search_config, settings)
+        listing.ki_ausstehend = False
+        if reason:
+            listing.ki_nein = reason
+            logger.info(f"Listing {listing.listing_id} sent before the AI check, AI says no: {reason}")
+            _skipped(listing, reason)
+            bewertung.remember_rejected(listing, name, reason)  # Telegram "aussortiert"
+        funde.notify_update(tg_config, listing, name, settings)
     return True
+
+
+# AI check of a listing; marks it unchecked when the AI didn't answer (quota,
+# overload) — it is then sent anyway. Returns the reason to drop it, or None.
+def _ai_check(listing, search_config: dict, settings: dict) -> str | None:
+    reason = _ai_reject_reason(listing, search_config, settings)
+    if not reason and listing.ki is None and bildcheck.is_enabled(settings) \
+            and bildcheck.item_type(search_config, listing):
+        listing.ungeprueft = True
+    return reason
 
 
 # Runs one search cycle for a single search config entry.
@@ -791,7 +821,6 @@ def check_search(
         if reached_seen:
             break
 
-    new_count = 0
     checked_count = 0
     hot_likes = (settings or {}).get("hot_min_likes", 3)
     hot_minutes = (settings or {}).get("hot_max_age_minutes", 1)
@@ -815,8 +844,7 @@ def check_search(
     # (pinned at the top of the page regardless of age) shouldn't jump the queue.
     listings.sort(key=lambda l: int(l.listing_id) if l.listing_id.isdigit() else 0, reverse=True)
 
-    pool = ThreadPoolExecutor(max_workers=LISTING_WORKERS)
-    jobs = []
+    queued = 0
     for listing in listings:
         if stop_event.is_set():
             break
@@ -905,21 +933,24 @@ def check_search(
             logger.info(f"Skipped listing {listing.listing_id} '{listing.title[:40]}': wahrscheinlich zu alt (geschätzt ~{est_age:.0f} h)")
             continue
 
-        jobs.append(pool.submit(_finish_listing, listing, key, est_age, details_loaded, name,
-                                search_config, settings, max_age_hours, seen, seen_file, tg_config))
-
-    for job in jobs:
-        try:
-            new_count += bool(job.result())
-        except Exception:
-            logger.exception(f"Checking a listing of '{name}' failed")
-    pool.shutdown()
+        _listing_pool.submit(_finish_listing_safe, listing, key, est_age, details_loaded, name,
+                             search_config, settings, max_age_hours, seen, seen_file, tg_config)
+        queued += 1
 
     if first_run:
         logger.info(f"Search '{name}' initialised: {len(listings)} existing listings marked as seen.")
     else:
-        logger.info(f"Search '{name}' done. {checked_count} new listings checked, {new_count} notifications sent.")
+        logger.info(f"Search '{name}' done. {checked_count} new listings checked, {queued} queued for item page/AI.")
     return True
+
+
+# _finish_listing in the background pool: errors are logged, not lost
+def _finish_listing_safe(listing, key, est_age, details_loaded, name, *args) -> bool:
+    try:
+        return _finish_listing(listing, key, est_age, details_loaded, name, *args)
+    except Exception:
+        logger.exception(f"Checking listing {listing.listing_id} of '{name}' failed")
+        return False
 
 
 # If no search could be loaded from Vinted for this long (blocked IP, captcha,

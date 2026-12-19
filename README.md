@@ -150,6 +150,8 @@ python server.py
 | `min_gesamt`              | Jeans unter dieser Gesamtnote (0-10) werden nicht gemeldet. Gesamt = Waschung (KI, halb gewichtet, hochskaliert) + Schnitt (Straight/Baggy/Bootcut/Flared voll, Slim halb) + Preis im Verhältnis zu `max_price` | `7.5` |
 | `min_waschung`            | Jeans mit KI-Waschungsnote darunter werden nie gemeldet, auch nicht bei ⭐-Modellen (keine sichtbare Waschung = höchstens 3). `0` = aus | `0` |
 | `min_waschung_gute_form`  | Niedrigere Mindest-Waschung für gefragte Schnitte (Flared, Bootcut, Baggy, Straight mit mittlerer Waschung). `0` = wie `min_waschung` | `0` |
+| `min_waschung` (pro Suche) | Eigene Mindest-Waschung nur für diese Suche, ersetzt beide Werte oben, z. B. `0` bei Levi's (schlichte 501 verkaufen sich trotzdem schnell) | – |
+| `ki_nach_senden` | `true` = Treffer gehen direkt nach den schnellen Regeln (Preis, Keywords, Reseller) raus; die KI prüft danach und trägt ihr Ergebnis in dieselbe Telegram-Nachricht ein („🤖 KI prüft noch …“ → Note bzw. „❌ KI sagt nein: …“) | `false` |
 | `min_beinoeffnung_cm`     | Hosen, deren Beinöffnung laut Beschreibung kleiner ist, werden ohne KI aussortiert (enger Schnitt). `0` = aus | `18` |
 | `ohne_print_vorne` (pro Suche) | KI sortiert Hosen mit großem Print/Logo vorne aus (z. B. Levi's) | aus |
 | `max_preis_woerter` (pro Suche) | Niedrigere Preisgrenze für bestimmte Wörter in Titel/Beschreibung, z. B. `{"501": 8}` = 501 nur unter 8 € | – |
