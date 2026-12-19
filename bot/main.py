@@ -41,6 +41,7 @@ from bot.scraper import (
     count_hashtags,
     has_search_criteria,
     is_good_deal,
+    NO_WANTED_MODEL,
     preferred_keywords,
     reseller_name_word,
     SELLER_NAME_WORDS,
@@ -659,6 +660,20 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
             kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
             if kw:
                 reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
+    # No wanted model in the title (modelle_per_ki): only with the AI's word —
+    # the wanted cut on the photos or a wanted model on the tag
+    if not reason and listing.modell_pruefen:
+        ki = listing.ki or {}
+        wanted = search_config.get("keywords_any") or []
+        tag = f"{ki.get('modell') or ''} {ki.get('etikett') or ''}"
+        seen_model = [w for w in wanted if preferred_keywords(SimpleNamespace(title=tag, brand=""),
+                                                              {"keywords_preferred": [w]})]
+        fit_ok = ki.get("fit") in search_config.get("bevorzugt_ki_fit", ["bootcut", "flared"])
+        if not listing.ki:
+            return NO_WANTED_MODEL + " (KI nicht erreichbar)"
+        if not (seen_model or fit_ok):
+            return f"{NO_WANTED_MODEL}, auch nicht laut KI (Fit {ki.get('fit')}, Etikett '{tag.strip()}')"
+        ki["modell_per_ki"] = seen_model or [ki.get("fit")]
     # "Unsure" is no "no": the AI found its own verdict shaky (blurry photos,
     # item not fully shown) — the listing is sent with a "KI unsicher" note.
     if reason and listing.ki and listing.ki.get("sicherheit") == "niedrig":
@@ -728,7 +743,11 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
     # message — the AI's seconds no longer come before the notification.
     ai_wanted = not listing.hot and (analyse.is_enabled(settings) or (
         bildcheck.is_enabled(settings) and bildcheck.item_type(search_config, listing)))
-    ai_later = bool(ai_wanted and settings.get("ki_nach_senden"))
+    if listing.modell_pruefen and not ai_wanted:
+        _skipped(listing, NO_WANTED_MODEL + " (KI aus, kann es nicht auf den Fotos prüfen)")
+        return False
+    # The AI must confirm the model first: no sending before it
+    ai_later = bool(ai_wanted and settings.get("ki_nach_senden") and not listing.modell_pruefen)
     if ai_wanted and not ai_later:
         reason = _ai_check(listing, search_config, settings)
         if reason:
@@ -949,6 +968,11 @@ def check_search(
             logger.info(f"Cheap listing {listing.listing_id}: {listing.price}€ — reseller and AI rules skipped")
         else:
             good, reason = is_good_deal(listing, search_config)
+            # modelle_per_ki: a missing model word in the title doesn't drop the
+            # listing yet — the AI looks for the model/cut on photos and tag
+            if not good and reason == NO_WANTED_MODEL and search_config.get("modelle_per_ki"):
+                good, reason = is_good_deal(listing, {**search_config, "keywords_any": []})
+                listing.modell_pruefen = good
             if not good:
                 _skipped(listing, reason)
                 continue

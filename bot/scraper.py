@@ -171,6 +171,9 @@ class Listing:
     ungeprueft: bool = False  # AI check wanted but AI didn't answer
     # Sent before the AI check (settings.ki_nach_senden): the check is still running,
     # or its reason to drop the listing, written into the sent message afterwards
+    # No wanted model in the title (keywords_any) but the search lets the AI
+    # decide from photo/tag (modelle_per_ki): sent only if the AI confirms
+    modell_pruefen: bool = False
     ki_ausstehend: bool = False
     ki_nein: str = ""
     # Telegram messages of this notification: chat id -> (method, message_id)
@@ -761,6 +764,9 @@ def word_price_reason(text: str, search_config: dict, price) -> str | None:
 # Checks whether a listing matches the configured criteria: price range,
 # required keywords and blocked keywords (per search) in title/brand.
 # Returns (is_good, reason_string).
+NO_WANTED_MODEL = "Keins der gewünschten Modelle im Titel"
+
+
 def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
     min_price = search_config.get("min_price", 0)
     max_price = search_config.get("max_price", 0)
@@ -792,7 +798,7 @@ def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
     # keywords_any: at least one of them must occur (e.g. a list of models)
     keywords_any = _keywords(search_config.get("keywords_any"))
     if keywords_any and not any(_keyword_in(kw, text) for kw in keywords_any):
-        return False, "Keins der gewünschten Modelle im Titel"
+        return False, NO_WANTED_MODEL
 
     for kw in keywords_blocked:
         if _keyword_in(kw, text):
