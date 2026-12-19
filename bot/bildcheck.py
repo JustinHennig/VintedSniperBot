@@ -618,6 +618,8 @@ def format_lines(verdict: dict | None) -> list[str]:
         lines = [" · ".join(fur) if fur else "Fell auf den Fotos nicht erkennbar"]
     if verdict.get("bevorzugt_etikett"):
         lines.append(f"⭐ Gutes Modell laut Etikett: {', '.join(verdict['bevorzugt_etikett'])}")
+    if verdict.get("modell_per_ki"):
+        lines.append(f"🔍 Modell nicht im Titel, KI erkennt: {', '.join(verdict['modell_per_ki'])}")
     if verdict.get("unsicher"):
         lines.append(f"❓ KI unsicher, hätte sonst aussortiert: {verdict['unsicher']}")
     return lines

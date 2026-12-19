@@ -316,6 +316,7 @@
     },
     {
       "name": "Levis Bootcut",
+      "modelle_per_ki": true,
       "bevorzugt_form": [
         "bootcut",
         "boot cut",
