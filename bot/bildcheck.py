@@ -109,7 +109,9 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
   Stretch-Jeans), auch wenn die Farbe dunkel ist.
 - fit: "baggy", "straight", "bootcut", "flared", "slim", "skinny" oder "unbekannt". "skinny": das Bein liegt am
   Unterschenkel eng an oder läuft zum Saum deutlich schmaler zu als am Knie (Röhre / Tapered-Slim). "straight" nur,
-  wenn die Beinweite vom Knie bis zum Saum gleich bleibt und locker sitzt.
+  wenn die Beinweite vom Knie bis zum Saum gleich bleibt und locker sitzt. "bootcut"/"flared" NUR, wenn das Bein auf
+  den Fotos vom Knie zum Saum sichtbar weiter wird. Beurteile den Fit ausschließlich nach den Fotos, nicht nach Titel,
+  Etikett oder Modellnummer (Verkäufer schreiben oft "bootcut" zu Hosen, die keine sind); im Zweifel "unbekannt".
 - loecher: Größe des GRÖSSTEN offenen Lochs/Risses (Stelle, durch die man Haut/Boden/Hintergrund sieht),
   gemessen an der Beinbreite: "keine"; "klein" (kurzer Riss, kleines Loch, weiße Querfäden über Abrieb –
   dezentes Vintage-Distressing); "mittel" (gut sichtbares Loch bis etwa ein Drittel der Beinbreite);
@@ -231,8 +233,9 @@ _SCHEMAS = {
 }
 
 # Per type: (good folder, bad folder) below referenzen/
+# Bootcut/flared never come from the title: sellers call many jeans "bootcut"
+# that aren't, and that cut makes a model preferred (bevorzugt_form).
 _TITLE_FITS = [
-    ("bootcut", "bootcut"), ("boot cut", "bootcut"), ("flare", "flared"), ("schlag", "flared"),
     ("baggy", "baggy"), ("wide", "baggy"), ("weit", "baggy"), ("loose", "baggy"),
     ("straight", "straight"), ("gerade", "straight"), ("regular", "straight"),
 ]
@@ -418,7 +421,7 @@ def generate(creds: dict, body: dict, timeout: int, prefer: str | None = None):
 # a Y2K wash (plain 501s go within minutes).
 def _brand_hint(brand: str) -> str:
     if "levi" in (brand or "").lower():
-        return ("- Hinweis Levi's: Bei Levi's zählen vor allem Modell (501, 505, 506, 507, 512 Bootcut, 514, 517, 527), roter Tab,\n"
+        return ("- Hinweis Levi's: Bei Levi's zählen vor allem Modell (501, 505, 506, 507, 512, 514, 517, 527), roter Tab,\n"
                 "  \"Made in USA\", Big E und fester Denim. Eine schlichte Waschung ist bei Levi's KEIN Grund für einen\n"
                 "  niedrigen Gesamteindruck; bewerte y2k_score trotzdem ehrlich nach der Waschung.\n")
     return ""

@@ -820,8 +820,12 @@ def preferred_keywords(listing: Listing, search_config: dict, fit: str | None = 
     forms = _keywords(search_config.get("bevorzugt_form"))
     if not forms or not hits:
         return hits
-    form_ok = any(_keyword_in(f, text) for f in forms) \
-        or (fit is not None and fit in search_config.get("bevorzugt_ki_fit", ["bootcut", "flared"]))
+    wanted_fits = search_config.get("bevorzugt_ki_fit", ["bootcut", "flared"])
+    # Once the AI has seen the photos, its fit decides: a "bootcut" in the title
+    # of jeans that the photos show straight or slim doesn't count
+    if fit is not None and fit != "unbekannt":
+        return hits if fit in wanted_fits else []
+    form_ok = any(_keyword_in(f, text) for f in forms)
     return hits if form_ok else [kw for kw in hits if kw in forms]
 
 
