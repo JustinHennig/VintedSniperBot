@@ -307,6 +307,108 @@
       "min_waschung": 0
     },
     {
+      "name": "Levis Bootcut",
+      "ohne_print_vorne": true,
+      "query": "",
+      "min_price": 0,
+      "max_price": 25,
+      "catalog_ids": [
+        257,
+        183
+      ],
+      "brand_ids": [
+        10
+      ],
+      "size_ids": [
+        1640,
+        208,
+        207,
+        209,
+        210,
+        1636,
+        1637,
+        1638,
+        1639,
+        1641,
+        1642,
+        1643,
+        3,
+        4,
+        5,
+        6
+      ],
+      "keywords_blocked": [
+        "boyfriend",
+        "stretch",
+        "short",
+        "shorts",
+        "kurze hose",
+        "bermuda",
+        "jorts",
+        "skinny",
+        "jegging",
+        "jeggings",
+        "treggings",
+        "dehnbar",
+        "elastisch",
+        "elasthan",
+        "elastic",
+        "cropped",
+        "crop",
+        "jogging",
+        "jogger",
+        "joggers",
+        "jogginghose",
+        "sweatpants",
+        "trackpants",
+        "track pants",
+        "tuta",
+        "chino",
+        "chinos",
+        "cargo",
+        "signature"
+      ],
+      "enabled": true,
+      "color_ids": [
+        9,
+        26,
+        27,
+        3
+      ],
+      "keywords_preferred": [
+        "512",
+        "507",
+        "527",
+        "517",
+        "flare",
+        "flared",
+        "bootcut",
+        "boot cut"
+      ],
+      "farben_gesperrt": [
+        "schwarz",
+        "grau",
+        "weiss"
+      ],
+      "status_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "min_waschung": 0,
+      "keywords_any": [
+        "507",
+        "512",
+        "517",
+        "527",
+        "bootcut",
+        "boot cut",
+        "flare",
+        "flared"
+      ]
+    },
+    {
       "name": "Dolce Gabbana Jeans",
       "query": "",
       "min_price": 0,
