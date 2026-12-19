@@ -205,6 +205,12 @@
     },
     {
       "name": "Levis Jeans",
+      "bevorzugt_form": [
+        "bootcut",
+        "boot cut",
+        "flare",
+        "flared"
+      ],
       "ohne_print_vorne": true,
       "query": "",
       "min_price": 0,
@@ -310,6 +316,12 @@
     },
     {
       "name": "Levis Bootcut",
+      "bevorzugt_form": [
+        "bootcut",
+        "boot cut",
+        "flare",
+        "flared"
+      ],
       "ohne_print_vorne": true,
       "query": "",
       "min_price": 0,

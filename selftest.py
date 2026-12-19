@@ -281,6 +281,17 @@ assert _mn2._preferred_on_tag({"modell": "Levi's 501", "etikett": ""}, {"keyword
 assert _mn2._preferred_on_tag({"modell": "", "etikett": ""}, {"keywords_preferred": ["501"]}) == []
 assert _ln._rule("KI: keine/zu schlichte Waschung (3/10, Minimum 4)") == "KI: keine/zu schlichte Waschung"
 
+# Model numbers only count with a bootcut/flare cut (title or AI fit); the cut words alone
+from bot.scraper import preferred_keywords as _pk
+_sc = {"keywords_preferred": ["512", "507", "bootcut", "flared"], "bevorzugt_form": ["bootcut", "flared"]}
+assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), _sc) == []
+assert _pk(Listing("1", "Levi's 512 bootcut", 9.0, "u", ""), _sc) == ["512", "bootcut"]
+assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), _sc, "flared") == ["512"]
+assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), _sc, "slim") == []
+assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), {"keywords_preferred": ["512"]}) == ["512"]
+assert _mn2._preferred_on_tag({"modell": "512", "fit": "straight"}, _sc, "Levis jeans") == []
+assert _mn2._preferred_on_tag({"modell": "512", "fit": "bootcut"}, _sc, "Levis jeans") == ["512"]
+
 # App: own listing's favourites/views, only from the item's own block (not recommendations)
 from zentrale.vintedstats import parse_counts
 _pl = '"id":12345678,"favourite_count":50,"id":7777777,"view_count":123,"favourite_count":7,"is_closed":false,"id":8888888,"favourite_count":40'

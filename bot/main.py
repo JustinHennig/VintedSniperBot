@@ -639,11 +639,11 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
             listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
             # Good models (keywords_preferred) in the title skip the minimum overall score;
             # skinny, damage, colour and reseller signs still count.
-            if preferred_keywords(listing, search_config):
+            if preferred_keywords(listing, search_config, listing.ki.get("fit")):
                 rules = {**rules, "min_gesamt": 0}
             # A good model the AI read on the tag/patch (or real vintage Levi's:
             # Made in USA, Big E) also skips the wash minimum.
-            on_tag = _preferred_on_tag(listing.ki, search_config)
+            on_tag = _preferred_on_tag(listing.ki, search_config, listing.title)
             vintage_levis = "levi" in (listing.brand or "").lower() and listing.ki.get("vintage_merkmale")
             if on_tag or vintage_levis:
                 listing.ki["bevorzugt_etikett"] = on_tag or ["Vintage-Levi's"]
@@ -677,10 +677,15 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
     return reason
 
 
-# Preferred models (keywords_preferred) the AI read on the tag/patch/hangtag
-def _preferred_on_tag(verdict: dict, search_config: dict) -> list[str]:
+# Preferred models (keywords_preferred) the AI read on the tag/patch/hangtag;
+# the title and the AI's fit count for the cut rule (bevorzugt_form)
+def _preferred_on_tag(verdict: dict, search_config: dict, title: str = "") -> list[str]:
     text = f"{verdict.get('modell') or ''} {verdict.get('etikett') or ''}".strip()
-    return preferred_keywords(SimpleNamespace(title=text, brand=""), search_config) if text else []
+    if not text:
+        return []
+    hits = preferred_keywords(SimpleNamespace(title=f"{text} {title}", brand=""), search_config, verdict.get("fit"))
+    return [kw for kw in hits if kw in preferred_keywords(SimpleNamespace(title=text, brand=""), {
+        **search_config, "bevorzugt_form": []})]
 
 
 # Listings checked at the same time, all searches together (item page + AI
@@ -739,7 +744,7 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
             return False
         seen.add(listing.listing_id)
 
-    listing.preferred = preferred_keywords(listing, search_config)
+    listing.preferred = preferred_keywords(listing, search_config, (listing.ki or {}).get("fit"))
     logger.info(f"Good deal found: {listing.title} — {listing.price}€ ({name})"
                 + (f" [preferred: {', '.join(listing.preferred)}]" if listing.preferred else ""))
     # Telegram and/or the app's "Funde" tab (bot/funde.py)
@@ -762,6 +767,8 @@ def _finish_listing(listing, key: str, est_age, details_loaded: bool, name: str,
     if ai_later:
         reason = _ai_check(listing, search_config, settings)
         listing.ki_ausstehend = False
+        # The AI's fit can make a model number count (bevorzugt_form): ⭐ afterwards
+        listing.preferred = preferred_keywords(listing, search_config, (listing.ki or {}).get("fit"))
         if reason:
             listing.ki_nein = reason
             logger.info(f"Listing {listing.listing_id} sent before the AI check, AI says no: {reason}")

@@ -804,9 +804,19 @@ def is_good_deal(listing: Listing, search_config: dict) -> tuple[bool, str]:
 # Returns the search's preferred keywords (keywords_preferred) that occur in
 # the listing's title/brand, in configured order. They don't filter anything,
 # the notification just highlights them.
-def preferred_keywords(listing: Listing, search_config: dict) -> list[str]:
+# "bevorzugt_form" (per search, e.g. ["bootcut", "boot cut", "flare", "flared"]):
+# a preferred model number (512, 507 …) only counts together with one of these
+# words in the title, or when the AI saw that cut on the photos (`fit` in
+# "bevorzugt_ki_fit", default bootcut/flared). The form words themselves count alone.
+def preferred_keywords(listing: Listing, search_config: dict, fit: str | None = None) -> list[str]:
     text = f"{listing.title} {listing.brand}".lower()
-    return [kw for kw in _keywords(search_config.get("keywords_preferred")) if _keyword_in(kw, text)]
+    hits = [kw for kw in _keywords(search_config.get("keywords_preferred")) if _keyword_in(kw, text)]
+    forms = _keywords(search_config.get("bevorzugt_form"))
+    if not forms or not hits:
+        return hits
+    form_ok = any(_keyword_in(f, text) for f in forms) \
+        or (fit is not None and fit in search_config.get("bevorzugt_ki_fit", ["bootcut", "flared"]))
+    return hits if form_ok else [kw for kw in hits if kw in forms]
 
 
 # Checks the details loaded from the item page (fetch_item_details):
