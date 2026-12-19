@@ -288,6 +288,8 @@ assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), _sc) == []
 assert _pk(Listing("1", "Levi's 512 bootcut", 9.0, "u", ""), _sc) == ["512", "bootcut"]
 assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), _sc, "flared") == ["512"]
 assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), _sc, "slim") == []
+assert _pk(Listing("1", "Levi's 512 bootcut", 9.0, "u", ""), _sc, "straight") == []  # AI fit beats the title
+assert _pk(Listing("1", "Levi's 512 bootcut", 9.0, "u", ""), _sc, "unbekannt") == ["512", "bootcut"]
 assert _pk(Listing("1", "Levi's 512 jeans", 9.0, "u", ""), {"keywords_preferred": ["512"]}) == ["512"]
 assert _mn2._preferred_on_tag({"modell": "512", "fit": "straight"}, _sc, "Levis jeans") == []
 assert _mn2._preferred_on_tag({"modell": "512", "fit": "bootcut"}, _sc, "Levis jeans") == ["512"]
