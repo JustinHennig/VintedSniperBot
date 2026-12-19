@@ -42,6 +42,11 @@ API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:gener
 
 # Front (title photo) and, if there is one, the second photo — usually the back
 MAX_LISTING_PHOTOS = 2
+# Plus the listing's last photo(s): sellers mostly put the tag/label there, so
+# the AI can read the model ("501", "Larkee") and W/L. With the combined call
+# (photo check + reseller analysis in one request) one more for defects.
+EXTRA_LAST_PHOTOS = 1
+EXTRA_LAST_PHOTOS_COMBINED = 2
 MAX_REFERENCE_PHOTOS = 16
 # Reference photos are shrunk to this size; the API works at low resolution anyway
 REFERENCE_MAX_SIDE = 768
@@ -125,7 +130,11 @@ _JEANS_PROMPT = """Du hilfst einem Reseller beim Einkauf von Y2K-Jeans auf Vinte
   (Model-/Spiegel-/Körperfoto) ODER an einer Schaufensterpuppe/Büste/Beinform. Spätere Fotos zählen nicht.
 - etikett: alle Wörter zu Schnitt, Passform und Material, die auf Etiketten, Labels oder Hangtags in den Fotos
   lesbar sind (z. B. "slim skinny stretch", "bootcut", "regular straight"), sonst leerer Text
-- kurz: max. 8 Wörter auf Deutsch, was die Hose besonders macht
+- modell: Modellname/-nummer, lesbar auf Innenetikett, Lederpatch, Hangtag oder im Titel (z. B. "501", "505",
+  "Larkee", "Zavor", "Viker"), sonst leerer Text. Die letzten Fotos des Inserats zeigen oft das Etikett.
+- vintage_merkmale: true bei echten alten Merkmalen: "Made in USA", Big E (großes "E" im roten Tab), Orange Tab,
+  altes Papier-/Lederpatch, alter Waschzettel aus den 80ern/90ern/frühen 2000ern
+{marken_hinweis}- kurz: max. 8 Wörter auf Deutsch, was die Hose besonders macht
 Antworte nur mit JSON."""
 
 _JACKE_PROMPT = """Du prüfst eine Jacke aus einem Vinted-Inserat (Titel: "{title}", Marke: {brand}).
@@ -184,13 +193,15 @@ _SCHEMAS = {
             "loecher": {"type": "STRING", "enum": ["keine", "klein", "mittel", "gross"]},
             "zu_kaputt": {"type": "BOOLEAN"},
             "etikett": {"type": "STRING"},
+            "modell": {"type": "STRING"},
+            "vintage_merkmale": {"type": "BOOLEAN"},
             "fit": {"type": "STRING", "enum": ["baggy", "straight", "bootcut", "flared", "slim", "skinny", "unbekannt"]},
             "studio_foto": {"type": "BOOLEAN"},
             "getragen_titelbild": {"type": "BOOLEAN"},
             "weisser_hintergrund": {"type": "BOOLEAN"},
             "kurz": {"type": "STRING"},
         },
-        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "denim_struktur", "print_vorne", "loecher", "zu_kaputt", "etikett", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
+        "required": ["farbe", "waschung", "y2k_score", "honeycombs", "distressed", "kontrastnaehte", "denim_struktur", "print_vorne", "loecher", "zu_kaputt", "etikett", "modell", "vintage_merkmale", "fit", "studio_foto", "getragen_titelbild", "weisser_hintergrund", "kurz"],
     },
     "jacke": {
         "type": "OBJECT",
@@ -265,12 +276,20 @@ def item_type(search_config: dict, listing) -> str | None:
     return None
 
 
-def _reference_files(folder_name: str) -> list[Path]:
-    folder = REFERENCE_DIR / folder_name
+def _image_files(folder: Path) -> list[Path]:
     if not folder.is_dir():
         return []
-    files = sorted(p for p in folder.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
-    return files[:MAX_REFERENCE_PHOTOS]
+    return sorted(p for p in folder.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"))
+
+
+# Hand-picked examples (referenzen/<folder>) plus the ones the bot learned
+# itself (bot/lernen.py: quick sales the AI had dropped, 👍/👎), newest first.
+# The learned ones get at most a third of the places.
+def _reference_files(folder_name: str) -> list[Path]:
+    from bot import lernen
+    learned = sorted(_image_files(lernen.auto_folder(folder_name)), key=lambda p: p.stat().st_mtime, reverse=True)
+    learned = learned[:MAX_REFERENCE_PHOTOS // 3]
+    return _image_files(REFERENCE_DIR / folder_name)[:MAX_REFERENCE_PHOTOS - len(learned)] + learned
 
 
 # Reference images (good first, then bad) and the text that explains them.
@@ -281,6 +300,9 @@ def _references(typ: str, n_item: int) -> tuple[list[dict], str]:
     good, bad = (_reference_files(f) for f in _REF_FOLDERS[typ])
     text = ("Bild 1: Titelbild (meist Vorderseite), Bild 2: weiteres Foto (meist Rückseite) des zu prüfenden Inserats.\n"
             if n_item > 1 else "Bild 1: einziges Foto (Titelbild) des zu prüfenden Inserats.\n")
+    if n_item > 2:
+        text += (f"Bild 3{f'-{n_item}' if n_item > 3 else ''}: letzte Foto(s) desselben Inserats "
+                 "(oft Etikett, Innenetikett oder Details).\n")
     a = n_item + 1
     if good:
         text += _REF_GOOD[typ].format(a=a, b=a + len(good) - 1)
@@ -392,7 +414,37 @@ def generate(creds: dict, body: dict, timeout: int, prefer: str | None = None):
 
 
 # Returns the verdict dict (plus "typ") or None if not checked.
-def check_listing(listing, typ: str) -> dict | None:
+# Brand-specific hint for the jeans prompt: Levi's sell on model and age, not on
+# a Y2K wash (plain 501s go within minutes).
+def _brand_hint(brand: str) -> str:
+    if "levi" in (brand or "").lower():
+        return ("- Hinweis Levi's: Bei Levi's zählen vor allem Modell (501, 505, 506, 507, 514, 517, 527), roter Tab,\n"
+                "  \"Made in USA\", Big E und fester Denim. Eine schlichte Waschung ist bei Levi's KEIN Grund für einen\n"
+                "  niedrigen Gesamteindruck; bewerte y2k_score trotzdem ehrlich nach der Waschung.\n")
+    return ""
+
+
+# Asked for every item type: how sure the AI is. "niedrig" turns a rejection
+# into a "KI unsicher" note (bot/main.py), a bad photo shouldn't cost a find.
+_CONFIDENCE_TEXT = ("\nZusätzlich:\n- sicherheit: wie sicher du dir bei deiner Bewertung bist: \"hoch\", \"mittel\" oder "
+                    "\"niedrig\" (niedrig, wenn die Fotos unscharf/dunkel sind, das Teil nicht ganz zu sehen ist oder "
+                    "die wichtigen Merkmale nicht erkennbar sind)\n")
+_CONFIDENCE_FIELD = {"sicherheit": {"type": "STRING", "enum": ["hoch", "mittel", "niedrig"]}}
+
+
+# Title photo, second photo and the last one(s), without duplicates
+def pick_photos(photos: list[str], extra_last: int) -> list[str]:
+    picked = list(photos[:MAX_LISTING_PHOTOS])
+    for url in photos[MAX_LISTING_PHOTOS:][-extra_last:] if extra_last else []:
+        if url not in picked:
+            picked.append(url)
+    return picked
+
+
+# AI photo check. With `analyse_settings` (bot/analyse.py on) the reseller
+# analysis is asked in the same request — one Gemini call instead of two, so
+# fewer listings run into the rate limit; its part goes to listing.analyse.
+def check_listing(listing, typ: str, analyse_settings: dict | None = None) -> dict | None:
     creds = _gemini_credentials()
     key = creds.get("api_key")
     photos = listing.photo_urls or ([listing.image_url] if listing.image_url else [])
@@ -406,19 +458,30 @@ def check_listing(listing, typ: str) -> dict | None:
     started = time.monotonic()
     try:
         # Photos loaded in parallel, not one after the other
-        with ThreadPoolExecutor(max_workers=MAX_LISTING_PHOTOS) as pool:
-            item_parts = [p for p in pool.map(_photo_part, photos[:MAX_LISTING_PHOTOS]) if p]
+        combined = analyse_settings is not None
+        chosen = pick_photos(photos, EXTRA_LAST_PHOTOS_COMBINED if combined else EXTRA_LAST_PHOTOS)
+        with ThreadPoolExecutor(max_workers=len(chosen)) as pool:
+            item_parts = [p for p in pool.map(_photo_part, chosen) if p]
         if not item_parts:
             return None
         refs, ref_text = _references(typ, len(item_parts))
-        prompt = {"jeans": _JEANS_PROMPT, "jacke": _JACKE_PROMPT, "hoodie": _HOODIE_PROMPT}[typ].format(
-            refs=ref_text, title=listing.title, brand=listing.brand or "unbekannt",
-        )
+        fmt = {"refs": ref_text, "title": listing.title, "brand": listing.brand or "unbekannt"}
+        if typ == "jeans":
+            fmt["marken_hinweis"] = _brand_hint(listing.brand)
+        prompt = {"jeans": _JEANS_PROMPT, "jacke": _JACKE_PROMPT, "hoodie": _HOODIE_PROMPT}[typ].format(**fmt)
+        prompt = prompt.removesuffix("Antworte nur mit JSON.") + _CONFIDENCE_TEXT
+        schema = {**_SCHEMAS[typ], "properties": {**_SCHEMAS[typ]["properties"], **_CONFIDENCE_FIELD},
+                  "required": _SCHEMAS[typ]["required"] + ["sicherheit"]}
+        if combined:
+            from bot import analyse
+            prompt += analyse.combined_prompt(listing, analyse_settings)
+            schema = analyse.combined_schema(schema)
+        prompt += "Antworte nur mit JSON."
         body = {
             "contents": [{"parts": item_parts + refs + [{"text": prompt}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "responseSchema": _SCHEMAS[typ],
+                "responseSchema": schema,
                 "temperature": 0,
                 # Low resolution: ~260 instead of ~1100 tokens per image, so the
                 # free tier's tokens-per-minute limit isn't hit after a few listings
@@ -426,7 +489,7 @@ def check_listing(listing, typ: str) -> dict | None:
             },
         }
         loaded = time.monotonic()
-        resp = generate(creds, body, timeout=60, prefer=model)
+        resp = generate(creds, body, timeout=90 if combined else 60, prefer=model)
         answered = time.monotonic()
         if resp is None:
             return None
@@ -440,6 +503,9 @@ def check_listing(listing, typ: str) -> dict | None:
         logger.warning(f"AI check failed for {listing.listing_id}: {e}")
         return None
 
+    if combined:
+        from bot import analyse
+        listing.analyse = analyse.split_combined(verdict, listing, analyse_settings)
     verdict["typ"] = typ
     # The seller's fit in the title beats the AI's guess from photos
     if verdict.get("fit") == "skinny":
@@ -535,6 +601,8 @@ def format_lines(verdict: dict | None) -> list[str]:
             tags.append("Kontrastnähte")
         if verdict.get("fit") and verdict["fit"] != "unbekannt":
             tags.append(verdict["fit"].capitalize())
+        if verdict.get("vintage_merkmale"):
+            tags.append("Vintage-Merkmale")
         total = verdict.get("gesamt")
         head = f"Gesamt {total:g}/10 · " if total is not None else ""
         lines = [f"{head}Waschung {score}/10 · {' · '.join(tags)}"]
@@ -548,4 +616,8 @@ def format_lines(verdict: dict | None) -> list[str]:
         if verdict.get("fellkragen"):
             fur.append("Fellkragen")
         lines = [" · ".join(fur) if fur else "Fell auf den Fotos nicht erkennbar"]
+    if verdict.get("bevorzugt_etikett"):
+        lines.append(f"⭐ Gutes Modell laut Etikett: {', '.join(verdict['bevorzugt_etikett'])}")
+    if verdict.get("unsicher"):
+        lines.append(f"❓ KI unsicher, hätte sonst aussortiert: {verdict['unsicher']}")
     return lines

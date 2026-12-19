@@ -4,6 +4,7 @@
 # bot/notifier.py for Telegram delivery).
 
 import json
+from types import SimpleNamespace
 import re
 import threading
 import logging
@@ -17,7 +18,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 
-from bot import analyse, bewertung, bildcheck, funde
+from bot import analyse, bewertung, bildcheck, funde, lernen
 from bot.files import write_json
 from bot.notifier import (
     active_chat_ids,
@@ -203,6 +204,11 @@ def check_quick_sales(tg_config: dict) -> None:
                 _sale_watch_sync(save=True)
         elif closed:
             logger.info(f"Quick sale: {lid} '{w['title'][:40]}' sold within {w['minutes']} min ({w['search']})")
+            # Learning: counted for "lernen"; dropped by the AI's photo judgement
+            # (not by reseller signs) = the AI was wrong -> good example photo
+            lernen.record_quick_sale(w["search"], w.get("grund", ""), w.get("gesendet", False))
+            if str(w.get("grund", "")).startswith("KI") and "Reseller" not in w["grund"] and w.get("image"):
+                lernen.add_example(w["image"], w["search"], w["title"], True, lid)
             price = f"{w['price']:g} €" if w["price"] is not None else "?"
             text = (
                 "🟥🟥🟥🟥🟥🟥🟥🟥\n"
@@ -604,47 +610,61 @@ def _detail_reject_reason(listing, search_config: dict, settings: dict, max_age_
 def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | None:
     typ = bildcheck.item_type(search_config, listing) if bildcheck.is_enabled(settings) else None
     reason = None
-    # The reseller analysis doesn't need the photo check, so both Gemini calls run
-    # at the same time and the alert waits only for the slower one (costs an
-    # analysis call for listings the photo check then drops).
-    pending = _ai_pool.submit(analyse.analyse_listing, listing, settings) if analyse.is_enabled(settings) else None
     # A search may set its own wash minimum ("min_waschung", e.g. 0 for Levi's:
     # plain 501s sell fast although the AI gives them a low wash score)
     if "min_waschung" in search_config:
         own = search_config.get("min_waschung") or 0
         settings = {**settings, "min_waschung": own, "min_waschung_gute_form": own}
-    if listing.cheap:
-        min_wash = settings.get("min_waschung")
-        if min_wash and typ == "jeans":
-            listing.ki = bildcheck.check_listing(listing, "jeans")
-            if listing.ki:
-                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
-                score = listing.ki.get("y2k_score")
-                if score is not None and score < min_wash:
-                    reason = f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {min_wash})"
-    elif typ:
-        listing.ki = bildcheck.check_listing(listing, typ)
-        if listing.ki:
-            # Jeans: overall score and its minimum; jackets/hoodies: fur, print,
-            # worn title photo, white background, studio — reject_reason covers all types.
-            rules = effective_settings(settings)
-            if typ == "jeans":
-                listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
-                # Good models (keywords_preferred) skip the minimum overall score;
-                # skinny, damage, colour and reseller signs still count.
-                if preferred_keywords(listing, search_config):
-                    rules = {**rules, "min_gesamt": 0}
-            reason = bildcheck.reject_reason(listing.ki, rules)
-            # Colours this search does not want (e.g. black Diesel), as seen by the AI
-            if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
-                reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
-            # Searches like Levi's don't want big logo prints on the front
-            if not reason and search_config.get("ohne_print_vorne") and listing.ki.get("print_vorne"):
-                reason = "KI: Print vorne auf der Hose"
-            if not reason:
-                kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
-                if kw:
-                    reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
+    min_wash = settings.get("min_waschung")
+    photo_check = (typ == "jeans" and bool(min_wash)) if listing.cheap else bool(typ)
+    # settings.ki_eine_anfrage (default on): photo check and reseller analysis in
+    # ONE Gemini request — half the calls, so fewer listings hit the rate limit.
+    # Otherwise both calls run at the same time and the alert waits only for the
+    # slower one (costs an analysis call for listings the photo check then drops).
+    combined = photo_check and analyse.is_enabled(settings) and settings.get("ki_eine_anfrage", True) is not False
+    pending = _ai_pool.submit(analyse.analyse_listing, listing, settings) \
+        if analyse.is_enabled(settings) and not combined else None
+    if photo_check:
+        listing.ki = bildcheck.check_listing(listing, typ, settings if combined else None)
+    if listing.ki and listing.cheap:
+        listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+        score = listing.ki.get("y2k_score")
+        if score is not None and score < min_wash:
+            reason = f"KI: keine/zu schlichte Waschung ({score}/10, Minimum {min_wash})"
+    elif listing.ki:
+        # Jeans: overall score and its minimum; jackets/hoodies: fur, print,
+        # worn title photo, white background, studio — reject_reason covers all types.
+        rules = effective_settings(settings)
+        if typ == "jeans":
+            listing.ki["gesamt"] = bildcheck.overall_score(listing.ki, listing, search_config)
+            # Good models (keywords_preferred) in the title skip the minimum overall score;
+            # skinny, damage, colour and reseller signs still count.
+            if preferred_keywords(listing, search_config):
+                rules = {**rules, "min_gesamt": 0}
+            # A good model the AI read on the tag/patch (or real vintage Levi's:
+            # Made in USA, Big E) also skips the wash minimum.
+            on_tag = _preferred_on_tag(listing.ki, search_config)
+            vintage_levis = "levi" in (listing.brand or "").lower() and listing.ki.get("vintage_merkmale")
+            if on_tag or vintage_levis:
+                listing.ki["bevorzugt_etikett"] = on_tag or ["Vintage-Levi's"]
+                rules = {**rules, "min_gesamt": 0, "min_waschung": 0, "min_waschung_gute_form": 0}
+        reason = bildcheck.reject_reason(listing.ki, rules)
+        # Colours this search does not want (e.g. black Diesel), as seen by the AI
+        if not reason and listing.ki.get("farbe") in search_config.get("farben_gesperrt", []):
+            reason = f"KI: Farbe '{listing.ki['farbe']}' für diese Suche gesperrt"
+        # Searches like Levi's don't want big logo prints on the front
+        if not reason and search_config.get("ohne_print_vorne") and listing.ki.get("print_vorne"):
+            reason = "KI: Print vorne auf der Hose"
+        if not reason:
+            kw = blocked_keyword_in(listing.ki.get("etikett", ""), search_config)
+            if kw:
+                reason = f"Gesperrtes Keyword auf Etikett: '{kw}'"
+    # "Unsure" is no "no": the AI found its own verdict shaky (blurry photos,
+    # item not fully shown) — the listing is sent with a "KI unsicher" note.
+    if reason and listing.ki and listing.ki.get("sicherheit") == "niedrig":
+        listing.ki["unsicher"] = reason
+        logger.info(f"Listing {listing.listing_id}: AI unsure, not dropped ({reason})")
+        reason = None
     # Reseller analysis (authenticity, tag, defects, style, photos, profit).
     # Never drops a listing when it fails; only a too small profit does.
     if not reason and pending:
@@ -652,8 +672,15 @@ def _ai_reject_reason(listing, search_config: dict, settings: dict) -> str | Non
             listing.analyse = pending.result()
         except Exception:
             logger.exception(f"Analysis of {listing.listing_id} failed")
-        reason = analyse.reject_reason(listing.analyse, settings)
+    if not reason:
+        reason = analyse.reject_reason(getattr(listing, "analyse", None), settings)
     return reason
+
+
+# Preferred models (keywords_preferred) the AI read on the tag/patch/hangtag
+def _preferred_on_tag(verdict: dict, search_config: dict) -> list[str]:
+    text = f"{verdict.get('modell') or ''} {verdict.get('etikett') or ''}".strip()
+    return preferred_keywords(SimpleNamespace(title=text, brand=""), search_config) if text else []
 
 
 # Listings checked at the same time, all searches together (item page + AI
