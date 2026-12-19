@@ -73,7 +73,7 @@ assert (item["title"], item["price"], item["brand"], item["size"], item["conditi
     ("Jean Diesel - taille L", 21.2, "Diesel", "L", None, "https://www.vinted.de/items/9-jean"), item
 assert item["notes"] == "Bevorzugt: diesel\nVerkäufer: 5,0", item["notes"]
 # Short format: only the total price, no emojis, no condition, no seller name or review count
-assert msg.splitlines()[:5] == ["Diesel Jeans: Jean Diesel - taille L", "Bevorzugt: diesel",
+assert msg.splitlines()[:5] == ["⭐ Diesel Jeans: Jean Diesel - taille L", "Bevorzugt: diesel",
                                 "ab 21,20 € gesamt", "Diesel · Größe L", "★★★★★ 5,0"], msg
 # The price line goes out bold (offset/length in UTF-16 units, as Telegram counts)
 from bot.notifier import price_entities

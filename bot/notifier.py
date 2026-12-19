@@ -137,7 +137,9 @@ def _stars(rating: float) -> str:
 #   ★★★★★ 5,0
 # Read back by fliptrack.listing_from_message: change both together.
 def format_listing_message(listing: Listing, search_name: str) -> str:
-    lines = [f"{search_name}: {listing.title}"]
+    # Wanted models (keywords_preferred, e.g. Levi's 512/507 bootcut) stand out
+    # with a star in front; the parsers skip a leading ⭐ (fliptrack)
+    lines = [f"{'⭐ ' if listing.preferred else ''}{search_name}: {listing.title}"]
     # Sent before the AI check (settings.ki_nach_senden): its state right under
     # the title, where it is seen first (the parsers skip unknown lines)
     if listing.ki_nein:

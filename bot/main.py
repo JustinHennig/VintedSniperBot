@@ -869,7 +869,10 @@ def check_search(
 
     # Newest first: Vinted listing IDs grow over time, and paid "Push" listings
     # (pinned at the top of the page regardless of age) shouldn't jump the queue.
-    listings.sort(key=lambda l: int(l.listing_id) if l.listing_id.isdigit() else 0, reverse=True)
+    # Wanted models (keywords_preferred) go first into the queue for item page
+    # and AI, so they are sent before the other new listings of this cycle.
+    listings.sort(key=lambda l: (bool(preferred_keywords(l, search_config)),
+                                 int(l.listing_id) if l.listing_id.isdigit() else 0), reverse=True)
 
     queued = 0
     for listing in listings:
