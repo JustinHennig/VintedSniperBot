@@ -67,6 +67,7 @@ def remember_sent(listing, search_name: str) -> None:
         "verkaeufer_id": listing.seller_id,
         "bewertungen_verkaeufer": listing.seller_review_count,
         "url": listing.url,
+        "bild": listing.image_url,
         "hot": bool(listing.hot),
         "guenstig": bool(listing.cheap),
         "bevorzugt": getattr(listing, "preferred", None),
@@ -152,6 +153,12 @@ def handle_update(token: str, update: dict, allowed: set[str]) -> bool:
     vote = "gut" if data[len(PREFIX)] == "+" else "schlecht"
     listing_id = data[len(PREFIX) + 2:]
     save_vote(listing_id, vote, chat_id)
+    # The AI learns from the vote: title photo as good/bad example (bot/lernen.py)
+    sent = sent_listing(listing_id)
+    if sent.get("bild"):
+        from bot import lernen
+        threading.Thread(target=lernen.add_example, daemon=True, args=(
+            sent["bild"], sent.get("suche", ""), sent.get("titel", ""), vote == "gut", listing_id)).start()
 
     answer = "👍 Gespeichert — mehr davon" if vote == "gut" else "👎 Gespeichert — weniger davon"
     try:

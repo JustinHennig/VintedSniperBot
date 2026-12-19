@@ -268,6 +268,19 @@ assert _calls[-1][0] == "editMessageCaption" and _calls[-1][1]["message_id"] == 
     and "KI sagt nein" in _calls[-1][1]["caption"] and "inline_keyboard" in _calls[-1][1]["reply_markup"]
 _nt.requests.post = _real_post
 
+# AI photos: title, second and the last one(s) (tag), no duplicates
+from bot import bildcheck as _bc, analyse as _an, lernen as _ln, main as _mn2
+assert _bc.pick_photos(["a", "b", "c", "d"], 1) == ["a", "b", "d"] and _bc.pick_photos(["a"], 2) == ["a"]
+assert _bc.pick_photos(["a", "b", "c", "d"], 2) == ["a", "b", "c", "d"]
+# One request: the analysis fields come out of the photo check's answer, "modell" stays in both
+_cv = {"y2k_score": 3, "modell": "501", "echtheit": "plausibel", "stil_score": 12, "wiederverkauf_eur": 20}
+_ca = _an.split_combined(_cv, Listing("41", "J", 9.0, "u", "", total_price=10.0, shipping_price=5.0), {})
+assert _cv == {"y2k_score": 3, "modell": "501"} and _ca["stil_score"] == 10 and _ca["gewinn_eur"] == 5.0
+# A good model read on the tag counts like one in the title
+assert _mn2._preferred_on_tag({"modell": "Levi's 501", "etikett": ""}, {"keywords_preferred": ["501", "507"]}) == ["501"]
+assert _mn2._preferred_on_tag({"modell": "", "etikett": ""}, {"keywords_preferred": ["501"]}) == []
+assert _ln._rule("KI: keine/zu schlichte Waschung (3/10, Minimum 4)") == "KI: keine/zu schlichte Waschung"
+
 # App: own listing's favourites/views, only from the item's own block (not recommendations)
 from zentrale.vintedstats import parse_counts
 _pl = '"id":12345678,"favourite_count":50,"id":7777777,"view_count":123,"favourite_count":7,"is_closed":false,"id":8888888,"favourite_count":40'

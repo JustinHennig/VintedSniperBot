@@ -144,7 +144,44 @@ def analyse_listing(listing, settings: dict) -> dict | None:
     except Exception as e:
         logger.warning(f"Analysis failed for {listing.listing_id}: {e}")
         return None
-    result["stil_score"] = max(0, min(10, int(result.get("stil_score", 0))))
+    return _finish(result, listing, settings)
+
+
+# The analysis as the second half of the photo check's request
+# (bildcheck.check_listing with analyse_settings): one Gemini call instead of two.
+_FIELDS_START = "Felder:\n"
+
+
+def combined_prompt(listing, settings: dict) -> str:
+    text = _PROMPT.format(
+        title=listing.title, brand=listing.brand or "unbekannt", size=listing.size or "?",
+        condition=listing.condition or "?", price=listing.price, cost=purchase_cost(listing, settings),
+        description=(listing.description or "")[:800].replace("\n", " "), history=_sales_history(),
+    )
+    head, _, fields = text.partition(_FIELDS_START)
+    facts = head[head.index("Titel:"):]  # without the intro, the photo check has its own
+    return ("\nAußerdem die Reseller-Analyse desselben Inserats (alle Fotos oben gehören dazu):\n"
+            + facts + "Weitere Felder:\n" + fields.replace("Antworte auf Deutsch.", "Texte auf Deutsch.\n"))
+
+
+def combined_schema(schema: dict) -> dict:
+    return {**schema, "properties": {**schema["properties"], **_SCHEMA["properties"]},
+            "required": list(dict.fromkeys(schema["required"] + _SCHEMA["required"]))}
+
+
+# Takes the analysis fields out of a combined answer (the photo check keeps
+# the shared "modell") and adds cost and profit like analyse_listing.
+def split_combined(verdict: dict, listing, settings: dict) -> dict | None:
+    keys = [k for k in _SCHEMA["properties"] if k in verdict]
+    if not keys:
+        return None
+    result = {k: (verdict[k] if k == "modell" else verdict.pop(k)) for k in keys}
+    return _finish(result, listing, settings)
+
+
+def _finish(result: dict, listing, settings: dict) -> dict:
+    result["stil_score"] = max(0, min(10, int(result.get("stil_score", 0) or 0)))
+    cost = purchase_cost(listing, settings)
     result["kosten_eur"] = cost
     resale = float(result.get("wiederverkauf_eur") or 0)
     result["gewinn_eur"] = round(resale - cost, 2) if cost is not None and resale else None
